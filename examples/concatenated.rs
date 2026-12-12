@@ -118,22 +118,22 @@ where
     M: Model<B = N::B>,
     N: Model,
 {
-    let mut bitwriter = BitWriter::endian(Vec::default(), BigEndian);
+    let bitwriter = BitWriter::endian(Vec::default(), BigEndian);
 
-    let mut encoder1 = Encoder::with_precision(model1, &mut bitwriter, PRECISION);
+    let mut encoder1 = Encoder::with_precision(model1, bitwriter, PRECISION);
     encode(&mut encoder1, input1);
 
     let mut encoder2 = encoder1.chain(model2);
     encode(&mut encoder2, input2);
 
-    encoder2.flush().unwrap();
+    let mut bitwriter = encoder2.finish().unwrap();
 
     bitwriter.byte_align().unwrap();
     bitwriter.into_writer()
 }
 
-/// Encode all symbols, followed by EOF. Doesn't flush the encoder (allowing
-/// more bits to be concatenated)
+/// Encode all symbols, followed by EOF. Keep the encoder state
+/// for the next model
 fn encode<M, W>(encoder: &mut Encoder<M, W>, input: &[M::Symbol])
 where
     M: Model,
