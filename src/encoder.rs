@@ -120,17 +120,7 @@ where
     /// This method can fail if the underlying [`BitWrite`] cannot be written
     /// to.
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
-        let p = self.model.probability(symbol).map_err(Error::ValueError)?;
-        let denominator = self.model.denominator();
-        assert!(
-            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
-            "denominator must be positive and at most max_denominator"
-        );
-
-        self.state.scale(p, denominator)?;
-        self.model.update(symbol);
-
-        Ok(())
+        self.state.encode_symbol(&mut self.model, symbol)
     }
 
     /// Flush any pending bits from the buffer
@@ -168,7 +158,65 @@ where
     }
 }
 
-/// A convenience struct which stores the internal state of an [`Encoder`].
+/// A model bound to a borrowed arithmetic stream.
+///
+/// Dropping the binding releases the stream. It performs no I/O and
+/// does not process an end symbol. Pass `&mut model` to keep adaptive
+/// state when switching to a different model and back.
+#[derive(Debug)]
+pub struct Bound<'a, M: Model, W: BitWrite> {
+    state: &'a mut State<M::B, W>,
+    model: M,
+}
+
+impl<B: BitStore, W: BitWrite> State<B, W> {
+    /// Use a model for part of this stream, preserving the arithmetic interval.
+    ///
+    /// Both endpoints must switch models at the same symbol boundary.
+    /// A model passed by value is dropped with the binding.
+    ///
+    /// # Panics
+    /// Panics if the maximum denominator is incompatible with the stream
+    /// precision.
+    pub fn with_model<M: Model<B = B>>(&mut self, model: M) -> Bound<'_, M, W> {
+        assert_precision_sufficient::<M>(model.max_denominator(), self.state.precision);
+        Bound { state: self, model }
+    }
+
+    fn encode_symbol<M: Model<B = B>>(
+        &mut self,
+        model: &mut M,
+        symbol: Option<&M::Symbol>,
+    ) -> Result<(), Error<M::ValueError>> {
+        let p = model.probability(symbol).map_err(Error::ValueError)?;
+        let denominator = model.denominator();
+        assert!(
+            denominator > B::ZERO && denominator <= model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
+        );
+
+        self.scale(p, denominator)?;
+        model.update(symbol);
+
+        Ok(())
+    }
+}
+
+impl<M: Model, W: BitWrite> Bound<'_, M, W> {
+    /// Encode one symbol. Pass `None` for the model’s end symbol.
+    ///
+    /// # Errors
+    /// Returns a model error for an invalid symbol or an I/O error on write
+    /// failure. Discard the stream after an I/O error.
+    ///
+    /// # Panics
+    /// Panics if the model violates its denominator or inverse lookup contract.
+    pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
+        self.state.encode_symbol(&mut self.model, symbol)
+    }
+}
+
+/// An arithmetic encoder stream. Use [`Self::with_model`] to switch models.
 #[derive(Debug)]
 pub struct State<B, W>
 where
