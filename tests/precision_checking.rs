@@ -49,92 +49,98 @@ impl one_shot::Model for BigModel {
 // this is one bit short of what it must be
 const PRECISION: u32 = 32;
 
-// Encoder::new should select the correct precision automagically, so we don't
-// expect it to panic
 #[test]
-fn encoder_new_doesnt_panic() {
+fn encoder_new_selects_precision() {
     Encoder::new(
         one_shot::Wrapper::new(BigModel),
         &mut BitWriter::endian(Vec::new(), BigEndian),
+    )
+    .unwrap();
+}
+
+#[test]
+fn encoder_with_precision_rejects_invalid_model() {
+    assert!(
+        Encoder::with_precision(
+            one_shot::Wrapper::new(BigModel),
+            &mut BitWriter::endian(Vec::new(), BigEndian),
+            PRECISION,
+        )
+        .is_err()
     );
 }
 
 #[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn encoder_with_precision_panics() {
-    Encoder::with_precision(
-        one_shot::Wrapper::new(BigModel),
-        &mut BitWriter::endian(Vec::new(), BigEndian),
-        PRECISION,
+fn encoder_with_state_rejects_invalid_model() {
+    assert!(
+        Encoder::with_state(
+            encoder::State::new(PRECISION, &mut BitWriter::endian(Vec::new(), BigEndian)).unwrap(),
+            one_shot::Wrapper::new(BigModel),
+        )
+        .is_err()
     );
 }
 
 #[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn encoder_with_state_panics() {
-    Encoder::with_state(
-        encoder::State::new(PRECISION, &mut BitWriter::endian(Vec::new(), BigEndian)),
-        one_shot::Wrapper::new(BigModel),
-    );
-}
-
-#[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn encoder_chain_panics() {
+fn encoder_chain_rejects_invalid_model() {
     let mut writer = BitWriter::endian(Vec::new(), BigEndian);
     let encoder =
-        Encoder::with_precision(one_shot::Wrapper::new(SmallModel), &mut writer, PRECISION);
+        Encoder::with_precision(one_shot::Wrapper::new(SmallModel), &mut writer, PRECISION)
+            .unwrap();
 
-    encoder.chain(one_shot::Wrapper::new(BigModel));
+    assert!(encoder.chain(one_shot::Wrapper::new(BigModel)).is_err());
 }
 
 #[test]
-fn decoder_new_doesnt_panic() {
+fn decoder_new_selects_precision() {
     Decoder::new(
         one_shot::Wrapper::new(BigModel),
         BitReader::endian(Cursor::new(&[]), BigEndian),
+    )
+    .unwrap();
+}
+
+#[test]
+fn decoder_with_precision_rejects_invalid_model() {
+    assert!(
+        Decoder::with_precision(
+            one_shot::Wrapper::new(BigModel),
+            BitReader::endian(Cursor::new(&[]), BigEndian),
+            PRECISION,
+        )
+        .is_err()
     );
 }
 
 #[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn decoder_with_precision_panics() {
-    Decoder::with_precision(
-        one_shot::Wrapper::new(BigModel),
-        BitReader::endian(Cursor::new(&[]), BigEndian),
-        PRECISION,
+fn decoder_with_state_rejects_invalid_model() {
+    assert!(
+        Decoder::with_state(
+            decoder::State::new(PRECISION, BitReader::endian(Cursor::new(&[]), BigEndian)).unwrap(),
+            one_shot::Wrapper::new(BigModel),
+        )
+        .is_err()
     );
 }
 
 #[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn decoder_with_state_panics() {
-    Decoder::with_state(
-        decoder::State::new(PRECISION, BitReader::endian(Cursor::new(&[]), BigEndian)),
-        one_shot::Wrapper::new(BigModel),
-    );
-}
-
-#[test]
-#[should_panic(expected = "not enough bits of precision to prevent overflow/underflow")]
-fn decoder_chain_panics() {
+fn decoder_chain_rejects_invalid_model() {
     let decoder = Decoder::with_precision(
         one_shot::Wrapper::new(SmallModel),
         BitReader::endian(Cursor::new(&[]), BigEndian),
         PRECISION,
-    );
+    )
+    .unwrap();
 
-    decoder.chain(one_shot::Wrapper::new(BigModel));
+    assert!(decoder.chain(one_shot::Wrapper::new(BigModel)).is_err());
 }
 
 #[test]
-#[should_panic(expected = "invalid precision")]
 fn precision_cannot_shift_out_the_entire_register() {
-    encoder::State::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian));
+    assert!(encoder::State::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian)).is_err());
 }
 
 #[test]
-#[should_panic(expected = "invalid precision")]
 fn precision_must_represent_quarters() {
-    decoder::State::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian));
+    assert!(decoder::State::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian)).is_err());
 }
