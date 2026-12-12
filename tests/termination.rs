@@ -198,3 +198,29 @@ fn every_short_ternary_message_round_trips() {
         }
     }
 }
+
+#[test]
+fn complete_buffers_respect_output_limits() {
+    use arithmetic_coding::{
+        Error,
+        buffer::{decode_from_slice, encode_to_vec},
+    };
+    for input in [&[][..], &[0], &[1, 0, 1], &[1; 8], &[0; 9]] {
+        let model = || {
+            fixed_length::Wrapper::new(Alphabet {
+                cuts: &[0, 1, 2],
+                length: input.len(),
+            })
+        };
+        let bytes = encode_to_vec(model(), input).unwrap();
+        assert_eq!(bytes.len(), input.len().div_ceil(8));
+        assert_eq!(
+            decode_from_slice(model(), &bytes, input.len()).unwrap(),
+            input
+        );
+        if !input.is_empty() {
+            assert!(matches!(decode_from_slice(model(), &bytes, input.len()-1),
+                Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::InvalidData));
+        }
+    }
+}
