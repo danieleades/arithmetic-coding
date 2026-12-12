@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking** — the workspace now requires Rust 1.100.0. The model error
   parameter of `Error<E = !>` defaults to the never type.
+- **Breaking** — replace `chain()` with `stream.with_model(model)?` for each
+  sequence. A failed binding leaves the stream available for reuse.
+- **Breaking** — `decode_all()` returns an opaque fused iterator in place of
+  `DecodeIter`. It stops after the first I/O error or end symbol.
+
+- **Breaking** — rename `encoder::State` and `decoder::State` to `Stream`
+  in their respective modules. Use `with_stream` in place of `with_state`.
 
 - **Breaking** — replace `Encoder::flush()` and `encoder::State::flush()`
   with `finish()`. Both `finish()` and `encode_all()` now return the bit
@@ -22,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `Encoder::finish_with_implicit_zeros()` and `encoder::State::finish_with_implicit_zeros()`
+- `Encoder::finish_with_implicit_zeros()` and `encoder::Stream::finish_with_implicit_zeros()`
   can omit deferred zeros when the reader ends at the payload boundary.
 
 ## [0.5.0](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-v0.4.0...arithmetic-coding-v0.5.0) - 2025-03-11

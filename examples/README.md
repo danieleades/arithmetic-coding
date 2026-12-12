@@ -25,3 +25,9 @@ Encodes "The Adventures of Sherlock Holmes" using an adaptive model based on [fe
 ## [Fenwick Tree (Context-Switcing)](./fenwick_context_switching.rs)
 
 Encodes "The Adventures of Sherlock Holmes" using a *context switching* adaptive model based on [fenwick trees](https://en.wikipedia.org/wiki/Fenwick_tree). Achieves very high compression.
+
+## [Choosing predictors](./predictors.rs)
+
+Encode a predictor ID followed by zero, one or two arguments. The decoder
+reads the ID to choose the next fields. Run `cargo run --example predictors`
+to check the round trip.

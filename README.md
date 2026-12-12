@@ -33,7 +33,17 @@ finishing. A message with only one possible value can take zero bytes.
 **Use `finish()` by default.** Once it returns, any bits you append are safe
 for the message you just encoded. The decoder may read ahead, so keep track of
 where the next field starts. To switch models within one arithmetic stream,
-use `chain()` and finish only after the last model.
+use `with_model` and finish only after the last model. An incompatible
+binding returns an error and leaves the stream available for another model.
+
+```rust
+let mut stream = encoder::Stream::new(precision, writer)?;
+stream.with_model(first)?.encode_sequence(&header)?;
+stream.with_model(second)?.encode_sequence(&body)?;
+let writer = stream.finish()?;
+```
+
+See the [concatenation example](examples/concatenated.rs) for both directions.
 
 **Use `finish_with_implicit_zeros()` when you know the encoded byte length
 on the receiving side.** It saves bits by letting the decoder supply zeros

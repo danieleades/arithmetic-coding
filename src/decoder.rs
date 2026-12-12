@@ -24,7 +24,7 @@ where
     R: BitRead,
 {
     model: M,
-    state: State<M::B, R>,
+    state: Stream<M::B, R>,
 }
 
 trait BitReadExt {
@@ -63,29 +63,34 @@ where
     /// # Errors
     /// Returns an error if the precision or model is incompatible.
     pub fn with_precision(model: M, input: R, precision: u32) -> Result<Self, PrecisionError> {
-        let state = State::new(precision, input)?;
-        Self::with_state(state, model)
+        let state = Stream::new(precision, input)?;
+        Self::with_stream(state, model)
     }
 
-    /// Create a decoder from an existing [`State`] and [`Model`].
+    /// Create a decoder from an existing [`Stream`] and [`Model`].
     ///
-    /// This is useful for manually chaining a shared buffer through multiple
-    /// decoders.
+    /// Restores ownership after [`Self::into_inner`]. For temporary model
+    /// changes, prefer [`Stream::with_model`], which borrows the stream.
     ///
     /// # Errors
     /// Returns an error if the model is incompatible with the
     /// stream precision.
-    pub fn with_state(state: State<M::B, R>, model: M) -> Result<Self, PrecisionError> {
+    pub fn with_stream(state: Stream<M::B, R>, model: M) -> Result<Self, PrecisionError> {
         state.state.check_model(model.max_denominator())?;
 
         Ok(Self { model, state })
     }
 
-    /// Return an iterator over the decoded symbols.
+    /// Yield symbols until the model's end symbol or the first I/O error.
     ///
-    /// The iterator will continue returning symbols until EOF is reached
-    pub const fn decode_all(&'_ mut self) -> DecodeIter<'_, M, R> {
-        DecodeIter { decoder: self }
+    /// Discard the decoder on error. Limit output for untrusted input
+    /// because the decoder supplies zeros at the end of the reader.
+    pub fn decode_all(&mut self) -> impl std::iter::FusedIterator<Item = io::Result<M::Symbol>> {
+        Bound {
+            state: &mut self.state,
+            model: &mut self.model,
+        }
+        .decode_sequence()
     }
 
     /// Read the next symbol from the stream of bits
@@ -102,46 +107,9 @@ where
         self.state.decode_symbol(&mut self.model)
     }
 
-    /// Reuse the internal state of the Decoder with a new model.
-    ///
-    /// Allows for chaining multiple sequences of symbols from a single stream
-    /// of bits
-    ///
-    /// # Errors
-    /// Returns an error if the model is incompatible with the
-    /// stream precision.
-    pub fn chain<X>(self, model: X) -> Result<Decoder<X, R>, PrecisionError>
-    where
-        X: Model<B = M::B>,
-    {
-        Decoder::with_state(self.state, model)
-    }
-
     /// Return the internal model and state of the decoder.
-    pub fn into_inner(self) -> (M, State<M::B, R>) {
+    pub fn into_inner(self) -> (M, Stream<M::B, R>) {
         (self.model, self.state)
-    }
-}
-
-/// The iterator returned by the [`Decoder::decode_all`] method
-#[allow(missing_debug_implementations)]
-pub struct DecodeIter<'a, M, R>
-where
-    M: Model,
-    R: BitRead,
-{
-    decoder: &'a mut Decoder<M, R>,
-}
-
-impl<M, R> Iterator for DecodeIter<'_, M, R>
-where
-    M: Model,
-    R: BitRead,
-{
-    type Item = io::Result<M::Symbol>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.decoder.decode().transpose()
     }
 }
 
@@ -152,11 +120,11 @@ where
 /// state when switching to a different model and back.
 #[derive(Debug)]
 pub struct Bound<'a, M: Model, R: BitRead> {
-    state: &'a mut State<M::B, R>,
+    state: &'a mut Stream<M::B, R>,
     model: M,
 }
 
-impl<B: BitStore, R: BitRead> State<B, R> {
+impl<B: BitStore, R: BitRead> Stream<B, R> {
     /// Use a model for part of this stream, preserving the arithmetic interval.
     ///
     /// Both endpoints must switch models at the same symbol boundary.
@@ -171,6 +139,20 @@ impl<B: BitStore, R: BitRead> State<B, R> {
     ) -> Result<Bound<'_, M, R>, PrecisionError> {
         self.state.check_model(model.max_denominator())?;
         Ok(Bound { state: self, model })
+    }
+
+    /// Decode a field with no end symbol.
+    ///
+    /// # Errors
+    /// Returns an input error or an unexpected end symbol.
+    /// Incompatible precision is rejected before processing the field.
+    pub fn decode_one<M: crate::one_shot::Model<B = B>>(
+        &mut self,
+        model: M,
+    ) -> Result<M::Symbol, crate::Error> {
+        self.with_model(crate::one_shot::Wrapper::new(model))?
+            .decode()?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData).into())
     }
 
     fn decode_symbol<M: Model<B = B>>(&mut self, model: &mut M) -> io::Result<Option<M::Symbol>> {
@@ -207,28 +189,48 @@ impl<M: Model, R: BitRead> Bound<'_, M, R> {
     pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
         self.state.decode_symbol(&mut self.model)
     }
+
+    /// Yield symbols until the model's end symbol or the first I/O error.
+    ///
+    /// The iterator owns the binding. Dropping it early leaves the stream at
+    /// the next symbol. It does not skip the rest of the sequence. Discard
+    /// the stream after an I/O error. For untrusted input, enforce a symbol
+    /// limit because the decoder reads zeros after the input ends.
+    pub fn decode_sequence(
+        mut self,
+    ) -> impl std::iter::FusedIterator<Item = io::Result<M::Symbol>> {
+        let mut failed = false;
+        std::iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let item = self.decode().transpose()?;
+            failed = item.is_err();
+            Some(item)
+        })
+        .fuse()
+    }
 }
 
 /// An arithmetic decoder stream. Use [`Self::with_model`] to switch models.
 #[derive(Debug)]
-pub struct State<B, R>
+pub struct Stream<B, R>
 where
     B: BitStore,
     R: BitRead,
 {
-    #[allow(clippy::struct_field_names)]
     state: common::State<B>,
     input: R,
     x: B,
     uninitialised: bool,
 }
 
-impl<B, R> State<B, R>
+impl<B, R> Stream<B, R>
 where
     B: BitStore,
     R: BitRead,
 {
-    /// Create a new [`State`] from an input stream of bits with a given
+    /// Create a new [`Stream`] from an input stream of bits with a given
     /// precision.
     ///
     /// # Errors
