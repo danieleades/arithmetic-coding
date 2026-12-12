@@ -8,6 +8,7 @@
 
 pub use arithmetic_coding_core::{BitStore, Model, fixed_length, max_length, one_shot};
 
+pub mod buffer;
 mod common;
 pub mod decoder;
 pub mod encoder;
