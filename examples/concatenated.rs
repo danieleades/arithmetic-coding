@@ -1,5 +1,5 @@
-use arithmetic_coding::{Decoder, Encoder, Model};
-use bitstream_io::{BigEndian, BitRead, BitReader, BitWrite, BitWriter};
+use arithmetic_coding::{decoder, encoder};
+use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
 
 const PRECISION: u32 = 12;
 
@@ -47,7 +47,7 @@ mod integer {
 mod symbolic {
     use std::ops::Range;
 
-    #[derive(Debug)]
+    #[derive(Debug, PartialEq)]
     pub enum Symbol {
         A,
         B,
@@ -86,87 +86,37 @@ mod symbolic {
     }
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     use symbolic::Symbol;
 
-    let input1 = [Symbol::A, Symbol::B, Symbol::C];
-    println!("input1: {input1:?}");
+    let letters = [Symbol::A, Symbol::B, Symbol::C];
+    let numbers = [2, 1, 1, 2, 2];
 
-    let input2 = [2, 1, 1, 2, 2];
-    println!("input2: {input2:?}");
+    // Each sequence has its own end symbol. Finish the stream only once.
+    let writer = BitWriter::endian(Vec::new(), BigEndian);
+    let mut output = encoder::Stream::new(PRECISION, writer)?;
+    output
+        .with_model(symbolic::Model)?
+        .encode_sequence(&letters)?;
+    output
+        .with_model(integer::Model)?
+        .encode_sequence(numbers)?;
+    let mut writer = output.finish()?;
+    writer.byte_align()?;
+    let bytes = writer.into_writer();
 
-    println!("\nencoding...");
-
-    let buffer = encode2(symbolic::Model, &input1, integer::Model, &input2);
-
-    println!("\nbuffer: {buffer:?}");
-
-    println!("\ndecoding...");
-    let (output1, output2) = decode2(symbolic::Model, integer::Model, &buffer);
-
-    for symbol in output1 {
-        println!("{symbol:?}");
-    }
-    for symbol in output2 {
-        println!("{symbol:?}");
-    }
-}
-
-/// Encode two sets of symbols in sequence
-fn encode2<M, N>(model1: M, input1: &[M::Symbol], model2: N, input2: &[N::Symbol]) -> Vec<u8>
-where
-    M: Model<B = N::B>,
-    N: Model,
-{
-    let bitwriter = BitWriter::endian(Vec::default(), BigEndian);
-
-    let mut encoder1 = Encoder::with_precision(model1, bitwriter, PRECISION).unwrap();
-    encode(&mut encoder1, input1);
-
-    let mut encoder2 = encoder1.chain(model2).unwrap();
-    encode(&mut encoder2, input2);
-
-    let mut bitwriter = encoder2.finish().unwrap();
-
-    bitwriter.byte_align().unwrap();
-    bitwriter.into_writer()
-}
-
-/// Encode all symbols, followed by EOF. Keep the encoder state
-/// for the next model
-fn encode<M, W>(encoder: &mut Encoder<M, W>, input: &[M::Symbol])
-where
-    M: Model,
-    W: BitWrite,
-{
-    for symbol in input {
-        encoder.encode(Some(symbol)).unwrap();
-    }
-    encoder.encode(None).unwrap();
-}
-
-/// Decode two sets of symbols, in sequence
-fn decode2<M, N>(model1: M, model2: N, buffer: &[u8]) -> (Vec<M::Symbol>, Vec<N::Symbol>)
-where
-    M: Model<B = N::B>,
-    N: Model,
-{
-    let bitreader = BitReader::endian(buffer, BigEndian);
-
-    let mut decoder1 = Decoder::with_precision(model1, bitreader, PRECISION).unwrap();
-    let output1 = decode(&mut decoder1);
-
-    let mut decoder2 = decoder1.chain(model2).unwrap();
-    let output2 = decode(&mut decoder2);
-
-    (output1, output2)
-}
-
-/// Decode all symbols from a [`Decoder`] until EOF is reached
-fn decode<M, R>(decoder: &mut Decoder<M, R>) -> Vec<M::Symbol>
-where
-    M: Model,
-    R: BitRead,
-{
-    decoder.decode_all().map(Result::unwrap).collect()
+    // Reuse the reader's lookahead when changing models.
+    let reader = BitReader::endian(bytes.as_slice(), BigEndian);
+    let mut input = decoder::Stream::new(PRECISION, reader)?;
+    let decoded_letters = input
+        .with_model(symbolic::Model)?
+        .decode_sequence()
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let decoded_numbers = input
+        .with_model(integer::Model)?
+        .decode_sequence()
+        .collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(decoded_letters, letters);
+    assert_eq!(decoded_numbers, numbers);
+    Ok(())
 }

@@ -49,8 +49,8 @@ where
 
     /// Create an encoder from an existing [`Stream`].
     ///
-    /// This is useful for manually chaining a shared buffer through multiple
-    /// encoders.
+    /// Restores ownership after [`Self::into_inner`]. For temporary model
+    /// changes, prefer [`Stream::with_model`], which borrows the stream.
     ///
     /// # Errors
     /// Returns an error if the model is incompatible with the
@@ -84,10 +84,11 @@ where
         mut self,
         symbols: impl IntoIterator<Item = M::Symbol>,
     ) -> Result<W, Error<M::ValueError>> {
-        for symbol in symbols {
-            self.encode(Some(&symbol))?;
+        Bound {
+            state: &mut self.state,
+            model: &mut self.model,
         }
-        self.encode(None)?;
+        .encode_sequence(symbols)?;
         Ok(self.finish()?)
     }
 
@@ -158,21 +159,6 @@ where
     /// Return the internal model and state of the encoder.
     pub fn into_inner(self) -> (M, Stream<M::B, W>) {
         (self.model, self.state)
-    }
-
-    /// Reuse the internal state of the Encoder with a new model.
-    ///
-    /// Allows for chaining multiple sequences of symbols into a single stream
-    /// of bits
-    ///
-    /// # Errors
-    /// Returns an error if the model is incompatible with the
-    /// stream precision.
-    pub fn chain<X>(self, model: X) -> Result<Encoder<X, W>, PrecisionError>
-    where
-        X: Model<B = M::B>,
-    {
-        Encoder::with_stream(self.state, model)
     }
 }
 

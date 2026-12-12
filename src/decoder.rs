@@ -69,8 +69,8 @@ where
 
     /// Create a decoder from an existing [`Stream`] and [`Model`].
     ///
-    /// This is useful for manually chaining a shared buffer through multiple
-    /// decoders.
+    /// Restores ownership after [`Self::into_inner`]. For temporary model
+    /// changes, prefer [`Stream::with_model`], which borrows the stream.
     ///
     /// # Errors
     /// Returns an error if the model is incompatible with the
@@ -81,11 +81,16 @@ where
         Ok(Self { model, state })
     }
 
-    /// Return an iterator over the decoded symbols.
+    /// Yield symbols until the model's end symbol or the first I/O error.
     ///
-    /// The iterator will continue returning symbols until EOF is reached
-    pub const fn decode_all(&'_ mut self) -> DecodeIter<'_, M, R> {
-        DecodeIter { decoder: self }
+    /// Discard the decoder on error. Limit output for untrusted input
+    /// because the decoder supplies zeros at the end of the reader.
+    pub fn decode_all(&mut self) -> impl std::iter::FusedIterator<Item = io::Result<M::Symbol>> {
+        Bound {
+            state: &mut self.state,
+            model: &mut self.model,
+        }
+        .decode_sequence()
     }
 
     /// Read the next symbol from the stream of bits
@@ -102,46 +107,9 @@ where
         self.state.decode_symbol(&mut self.model)
     }
 
-    /// Reuse the internal state of the Decoder with a new model.
-    ///
-    /// Allows for chaining multiple sequences of symbols from a single stream
-    /// of bits
-    ///
-    /// # Errors
-    /// Returns an error if the model is incompatible with the
-    /// stream precision.
-    pub fn chain<X>(self, model: X) -> Result<Decoder<X, R>, PrecisionError>
-    where
-        X: Model<B = M::B>,
-    {
-        Decoder::with_stream(self.state, model)
-    }
-
     /// Return the internal model and state of the decoder.
     pub fn into_inner(self) -> (M, Stream<M::B, R>) {
         (self.model, self.state)
-    }
-}
-
-/// The iterator returned by the [`Decoder::decode_all`] method
-#[allow(missing_debug_implementations)]
-pub struct DecodeIter<'a, M, R>
-where
-    M: Model,
-    R: BitRead,
-{
-    decoder: &'a mut Decoder<M, R>,
-}
-
-impl<M, R> Iterator for DecodeIter<'_, M, R>
-where
-    M: Model,
-    R: BitRead,
-{
-    type Item = io::Result<M::Symbol>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.decoder.decode().transpose()
     }
 }
 

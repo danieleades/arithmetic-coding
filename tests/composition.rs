@@ -181,6 +181,13 @@ fn read_failure_ends_the_iterator_without_updating_the_model() {
             Err(std::io::Error::other("failed"))
         }
     }
+    let mut owned = Decoder::new(model(), BitReader::endian(Failed, BigEndian)).unwrap();
+    let mut iter = owned.decode_all();
+    assert!(iter.next().unwrap().is_err());
+    assert!(iter.next().is_none());
+    drop(iter);
+    assert_eq!(owned.into_inner().0.denominator(), 4);
+
     let mut d = decoder::Stream::new(12, BitReader::endian(Failed, BigEndian)).unwrap();
     let mut m = model();
     let mut seq = d.with_model(&mut m).unwrap().decode_sequence();

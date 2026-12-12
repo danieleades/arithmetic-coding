@@ -82,13 +82,15 @@ fn encoder_with_stream_rejects_invalid_model() {
 }
 
 #[test]
-fn encoder_chain_rejects_invalid_model() {
+fn encoder_rejects_incompatible_binding_without_losing_stream() {
     let mut writer = BitWriter::endian(Vec::new(), BigEndian);
     let encoder =
         Encoder::with_precision(one_shot::Wrapper::new(SmallModel), &mut writer, PRECISION)
             .unwrap();
 
-    assert!(encoder.chain(one_shot::Wrapper::new(BigModel)).is_err());
+    let (original, mut stream) = encoder.into_inner();
+    assert!(stream.with_model(one_shot::Wrapper::new(BigModel)).is_err());
+    stream.with_model(original).unwrap();
 }
 
 #[test]
@@ -125,7 +127,7 @@ fn decoder_with_stream_rejects_invalid_model() {
 }
 
 #[test]
-fn decoder_chain_rejects_invalid_model() {
+fn decoder_rejects_incompatible_binding_without_losing_stream() {
     let decoder = Decoder::with_precision(
         one_shot::Wrapper::new(SmallModel),
         BitReader::endian(Cursor::new(&[]), BigEndian),
@@ -133,7 +135,9 @@ fn decoder_chain_rejects_invalid_model() {
     )
     .unwrap();
 
-    assert!(decoder.chain(one_shot::Wrapper::new(BigModel)).is_err());
+    let (original, mut stream) = decoder.into_inner();
+    assert!(stream.with_model(one_shot::Wrapper::new(BigModel)).is_err());
+    stream.with_model(original).unwrap();
 }
 
 #[test]
