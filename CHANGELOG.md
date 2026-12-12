@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `flush()` and `encode_all()` can produce shorter output, including an empty
+  payload for a deterministic message. Existing decoders can read the new
+  output and old streams still decode. Review exact-byte fixtures, framing
+  and minimum-length checks before upgrading.
+
+### Added
+
+- `Encoder::flush_zero_padded()` and `encoder::State::flush_zero_padded()`
+  can omit deferred zeros when the reader ends at the payload boundary.
+
 ## [0.5.0](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-v0.4.0...arithmetic-coding-v0.5.0) - 2025-03-11
 
 ### Added

@@ -13,7 +13,7 @@ use crate::{
 
 /// An arithmetic encoder
 ///
-/// An arithmetic decoder converts a stream of symbols into a stream of bits,
+/// An arithmetic encoder converts a stream of symbols into a stream of bits,
 /// using a predictive [`Model`].
 #[derive(Debug)]
 pub struct Encoder<M, W>
@@ -108,7 +108,8 @@ where
     /// When you finish encoding symbols, you must manually encode an EOF symbol
     /// by calling [`Encoder::encode`] with `None`.
     ///
-    /// The internal buffer must be manually flushed using [`Encoder::flush`].
+    /// Finish the last model with [`Self::flush`] or
+    /// [`Self::flush_zero_padded`].
     ///
     /// # Errors
     ///
@@ -128,18 +129,39 @@ where
         Ok(())
     }
 
-    /// Flush any pending bits from the buffer
+    /// Finish the arithmetic stream so that any subsequent bits are safe.
     ///
-    /// This method must be called when you finish writing symbols to a stream
-    /// of bits. This is called automatically when you use
-    /// [`Encoder::encode_all`].
+    /// Writes pending bits plus zero, one or two termination bits. This may
+    /// write nothing, even for a nonempty message. The decoder can read ahead,
+    /// so frame streams separately or use [`Self::chain`] to share a stream.
+    ///
+    /// [`Self::encode_all`] calls this after encoding EOF. When encoding
+    /// manually, encode EOF first. Neither finaliser aligns the output to a
+    /// byte boundary or flushes the underlying writer.
     ///
     /// # Errors
     ///
-    /// This method can fail if the underlying [`BitWrite`] cannot be written
-    /// to.
+    /// Returns any error from the bit writer.
     pub fn flush(self) -> io::Result<()> {
         self.state.flush()
+    }
+
+    /// Finish an isolated stream using at most one more bit.
+    ///
+    /// The decoder must see only zeros after this stream. Give it a reader
+    /// limited to the encoded payload, with zero padding to the next byte.
+    /// [`Decoder`](crate::Decoder) supplies zeros beyond the end of that reader.
+    /// Unrelated trailing data can silently change the decoded symbols.
+    ///
+    /// Like [`Self::flush`], this consumes the encoder without encoding EOF
+    /// or aligning the output. Even a long message can have a short encoding
+    /// when many pending bits are implicit.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error from the bit writer.
+    pub fn flush_zero_padded(self) -> io::Result<()> {
+        self.state.flush_zero_padded()
     }
 
     /// Return the internal model and state of the encoder.
@@ -230,21 +252,43 @@ where
         Ok(())
     }
 
-    /// Flush the internal buffer and write all remaining bits to the output.
-    /// This method MUST be called when you finish writing symbols to ensure
-    /// they are fully written to the output.
+    /// Finish the stream as described in [`Encoder::flush`].
     ///
     /// # Errors
     ///
-    /// This method can fail if the output cannot be written to
+    /// Returns any error from the bit writer.
     pub fn flush(mut self) -> io::Result<()> {
-        self.pending += 1;
-        if self.state.low <= self.state.quarter() {
-            self.emit(false)?;
-        } else {
-            self.emit(true)?;
+        // The normalised interval straddles half. Choose a complete binary
+        // prefix inside it so any following bits give the same symbols.
+        let includes_zero = self.state.low == B::ZERO;
+        let includes_max = self.state.high == (B::ONE << self.state.precision) - B::ONE;
+        match (includes_zero, includes_max) {
+            (true, true) if self.pending == 0 => Ok(()),
+            // A whole half fits. Even a full interval needs a leading bit
+            // when there are deferred complements to resolve.
+            (true, _) => self.emit(false),
+            (false, true) => self.emit(true),
+            // Otherwise normalisation guarantees that 01 or 10 fits.
+            (false, false) => {
+                let bit = self.state.low > self.state.quarter();
+                self.emit(bit)?;
+                self.output.write_bit(!bit)
+            }
         }
+    }
 
-        Ok(())
+    /// Finish the stream as described in [`Encoder::flush_zero_padded`].
+    ///
+    /// # Errors
+    ///
+    /// Returns any error from the bit writer.
+    pub fn flush_zero_padded(mut self) -> io::Result<()> {
+        if self.pending == 0 && self.state.low == B::ZERO {
+            return Ok(());
+        }
+        // 0.1000… is the midpoint, which every normalised interval contains.
+        // Each pending middle-half rescaling fixes that point, so all the
+        // deferred complements of the leading one can be implicit zeros.
+        self.output.write_bit(true)
     }
 }
