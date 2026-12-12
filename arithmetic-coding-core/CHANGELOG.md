@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-core-v0.4.2...arithmetic-coding-core-v0.4.3) - 2026-12-12
+
+### Other
+
+- repair workspace rustdoc links and clarify one-shot models ([#133](https://github.com/danieleades/arithmetic-coding/pull/133))
+
 ## [0.4.2](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-core-v0.4.1...arithmetic-coding-core-v0.4.2) - 2025-12-09
 
 ### Other
