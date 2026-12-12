@@ -71,10 +71,10 @@ fn encoder_with_precision_rejects_invalid_model() {
 }
 
 #[test]
-fn encoder_with_state_rejects_invalid_model() {
+fn encoder_with_stream_rejects_invalid_model() {
     assert!(
-        Encoder::with_state(
-            encoder::State::new(PRECISION, &mut BitWriter::endian(Vec::new(), BigEndian)).unwrap(),
+        Encoder::with_stream(
+            encoder::Stream::new(PRECISION, &mut BitWriter::endian(Vec::new(), BigEndian)).unwrap(),
             one_shot::Wrapper::new(BigModel),
         )
         .is_err()
@@ -113,10 +113,11 @@ fn decoder_with_precision_rejects_invalid_model() {
 }
 
 #[test]
-fn decoder_with_state_rejects_invalid_model() {
+fn decoder_with_stream_rejects_invalid_model() {
     assert!(
-        Decoder::with_state(
-            decoder::State::new(PRECISION, BitReader::endian(Cursor::new(&[]), BigEndian)).unwrap(),
+        Decoder::with_stream(
+            decoder::Stream::new(PRECISION, BitReader::endian(Cursor::new(&[]), BigEndian))
+                .unwrap(),
             one_shot::Wrapper::new(BigModel),
         )
         .is_err()
@@ -137,10 +138,10 @@ fn decoder_chain_rejects_invalid_model() {
 
 #[test]
 fn precision_cannot_shift_out_the_entire_register() {
-    assert!(encoder::State::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian)).is_err());
+    assert!(encoder::Stream::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian)).is_err());
 }
 
 #[test]
 fn precision_must_represent_quarters() {
-    assert!(decoder::State::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian)).is_err());
+    assert!(decoder::Stream::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian)).is_err());
 }
