@@ -1,10 +1,46 @@
 //! Borrow an adaptive model across fields without ending the stream.
 use arithmetic_coding::{Decoder, Encoder, Model, decoder, encoder};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
-use fenwick_model::simple::FenwickModel;
+// Keep the binding tests independent of any particular model crate.
+struct Counts {
+    eof: u64,
+    limit: u64,
+}
 
-fn model() -> FenwickModel {
-    FenwickModel::builder(3, 100).build()
+fn model() -> Counts {
+    Counts { eof: 1, limit: 100 }
+}
+
+impl Model for Counts {
+    type B = u64;
+    type Symbol = usize;
+    type ValueError = std::io::Error;
+
+    fn max_denominator(&self) -> u64 {
+        self.limit
+    }
+
+    fn denominator(&self) -> u64 {
+        self.eof + 3
+    }
+
+    fn update(&mut self, _: Option<&usize>) {
+        if self.denominator() < self.limit {
+            self.eof += 1;
+        }
+    }
+
+    fn probability(&self, symbol: Option<&usize>) -> std::io::Result<std::ops::Range<u64>> {
+        match symbol {
+            None => Ok(3..self.denominator()),
+            Some(&n) if n < 3 => Ok(n as u64..n as u64 + 1),
+            _ => Err(std::io::ErrorKind::InvalidInput.into()),
+        }
+    }
+
+    fn symbol(&self, value: u64) -> Option<usize> {
+        (value < 3).then(|| usize::try_from(value).unwrap())
+    }
 }
 
 #[test]
@@ -54,7 +90,10 @@ fn borrowed_model_resumes_with_exactly_the_same_history() {
 fn rebind_checks_the_next_model() {
     let mut state = encoder::State::new(7, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
     state
-        .with_model(FenwickModel::builder(2, 8).build())
+        .with_model(Counts {
+            limit: 8,
+            ..model()
+        })
         .unwrap();
     assert!(state.with_model(model()).is_err());
 }
