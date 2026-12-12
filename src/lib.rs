@@ -19,12 +19,15 @@ pub use encoder::Encoder;
 #[derive(Debug, thiserror::Error)]
 pub enum Error<E = std::convert::Infallible> {
     /// Io error when reading/writing bits from a stream
+    #[error(transparent)]
     Io(#[from] std::io::Error),
 
     /// Incompatible model or precision.
+    #[error(transparent)]
     Precision(#[from] PrecisionError),
 
     /// Invalid symbol
+    #[error(transparent)]
     ValueError(E),
 }
 
