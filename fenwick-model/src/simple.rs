@@ -12,47 +12,43 @@ use crate::{InvalidCounts, ValueError};
 pub struct FenwickModel {
     weights: Weights,
     max_denominator: u64,
-    panic_on_saturation: bool,
-}
-
-/// Configuration for a uniform initial distribution.
-#[must_use]
-#[derive(Debug)]
-pub struct Builder {
-    n_symbols: NonZeroUsize,
-    max_denominator: u64,
-    panic_on_saturation: bool,
-}
-
-impl Builder {
-    /// Enable a debug assertion on updates after the total reaches the limit.
-    pub const fn panic_on_saturation(mut self) -> Self {
-        self.panic_on_saturation = true;
-        self
-    }
-
-    /// Construct the configured model.
-    ///
-    /// # Errors
-    /// The limit must accommodate one count per symbol and one for EOF.
-    pub fn build(self) -> Result<FenwickModel, InvalidCounts> {
-        let n = crate::validate_size(self.n_symbols, self.max_denominator)?;
-        Ok(FenwickModel {
-            weights: Weights::new(n),
-            max_denominator: self.max_denominator,
-            panic_on_saturation: self.panic_on_saturation,
-        })
-    }
 }
 
 impl FenwickModel {
-    /// Start every symbol and EOF with one count.
-    pub const fn builder(n_symbols: NonZeroUsize, max_denominator: u64) -> Builder {
-        Builder {
-            n_symbols,
+    /// Start each symbol and EOF with one count.
+    /// Counts stop increasing when the total reaches the limit.
+    ///
+    /// # Errors
+    /// The limit must accommodate the alphabet and one count for EOF.
+    pub fn with_symbols(size: NonZeroUsize, max_denominator: u64) -> Result<Self, InvalidCounts> {
+        let n = crate::validate_size(size, max_denominator)?;
+        Ok(Self {
+            weights: Weights::new(n),
             max_denominator,
-            panic_on_saturation: false,
+        })
+    }
+
+    /// Start with one positive count per symbol and reserve one count for EOF.
+    /// Counts stop increasing once their sum reaches the limit.
+    ///
+    /// # Errors
+    /// Rejects empty alphabets, zero counts and totals exceeding the limit.
+    pub fn from_counts(counts: &[u64], max_denominator: u64) -> Result<Self, InvalidCounts> {
+        let total = counts
+            .iter()
+            .try_fold(1u64, |sum, &x| sum.checked_add(x))
+            .ok_or(InvalidCounts)?;
+        if counts.is_empty() || counts.contains(&0) || total > max_denominator {
+            return Err(InvalidCounts);
         }
+        let mut weights = Weights::new(counts.len());
+        for (i, &count) in counts.iter().enumerate() {
+            weights.update(Some(i), count - 1);
+        }
+        Ok(Self {
+            weights,
+            max_denominator,
+        })
     }
 }
 
@@ -85,41 +81,9 @@ impl Model for FenwickModel {
     }
 
     fn update(&mut self, symbol: Option<&Self::Symbol>) {
-        if self.panic_on_saturation {
-            debug_assert!(
-                self.denominator() < self.max_denominator,
-                "hit max denominator!"
-            );
-        }
         if self.denominator() < self.max_denominator {
             self.weights.update(symbol.copied(), 1);
         }
-    }
-}
-
-impl FenwickModel {
-    /// Start with one positive count per symbol and reserve one count for EOF.
-    /// Counts stop increasing once their sum reaches the limit.
-    ///
-    /// # Errors
-    /// Rejects empty alphabets, zero counts and totals exceeding the limit.
-    pub fn from_counts(counts: &[u64], max_denominator: u64) -> Result<Self, InvalidCounts> {
-        let total = counts
-            .iter()
-            .try_fold(1u64, |sum, &x| sum.checked_add(x))
-            .ok_or(InvalidCounts)?;
-        if counts.is_empty() || counts.contains(&0) || total > max_denominator {
-            return Err(InvalidCounts);
-        }
-        let mut weights = Weights::new(counts.len());
-        for (i, &count) in counts.iter().enumerate() {
-            weights.update(Some(i), count - 1);
-        }
-        Ok(Self {
-            weights,
-            max_denominator,
-            panic_on_saturation: false,
-        })
     }
 }
 
@@ -140,8 +104,8 @@ fn seeded_distribution() {
 #[test]
 fn uniform_budget_includes_eof() {
     let n = NonZeroUsize::new(2).unwrap();
-    assert!(FenwickModel::builder(n, 2).build().is_err());
-    let mut m = FenwickModel::builder(n, 3).build().unwrap();
+    assert!(FenwickModel::with_symbols(n, 2).is_err());
+    let mut m = FenwickModel::with_symbols(n, 3).unwrap();
     m.update(Some(&1));
     assert_eq!(m.denominator(), 3);
 }

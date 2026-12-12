@@ -10,23 +10,18 @@ const ALPHABET: &str =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,\n-':()[]#*;\"!?*&é/àâè%@$";
 
 #[derive(Debug, Clone)]
-pub struct StringModel {
+struct StringModel {
     alphabet: Vec<char>,
     fenwick_model: FenwickModel,
 }
 
 impl StringModel {
-    /// # Panics
-    /// Panics for an empty alphabet or if its initial counts exceed the limit.
-    #[must_use]
-    pub fn new(alphabet: Vec<char>) -> Self {
-        let fenwick_model = FenwickModel::builder(
-            std::num::NonZeroUsize::new(alphabet.len()).unwrap(),
-            1 << 20,
-        )
-        .panic_on_saturation()
-        .build()
-        .unwrap();
+    fn new() -> Self {
+        let alphabet: Vec<_> = ALPHABET.chars().collect();
+        let size =
+            std::num::NonZeroUsize::new(alphabet.len()).expect("ALPHABET contains characters");
+        let fenwick_model = FenwickModel::with_symbols(size, 1 << 20)
+            .expect("the count budget covers ALPHABET and EOF");
         Self {
             alphabet,
             fenwick_model,
@@ -71,7 +66,7 @@ impl Model for StringModel {
 }
 
 fn main() {
-    let model = StringModel::new(ALPHABET.chars().collect());
+    let model = StringModel::new();
 
     let mut input = String::new();
     File::open("./resources/sherlock.txt")

@@ -30,6 +30,6 @@ use std::num::NonZeroUsize;
 use fenwick_model::simple::FenwickModel;
 
 let size = NonZeroUsize::new(256).unwrap();
-let model = FenwickModel::builder(size, 4096).build()?;
+let model = FenwickModel::with_symbols(size, 4096)?;
 # Ok::<(), fenwick_model::InvalidCounts>(())
 ```
