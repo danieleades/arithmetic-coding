@@ -1,5 +1,3 @@
-//! Adaptive counts for a single alphabet.
-
 use std::num::NonZeroUsize;
 
 use arithmetic_coding_core::Model;
@@ -7,14 +5,15 @@ use arithmetic_coding_core::Model;
 use super::Weights;
 use crate::{InvalidCounts, ValueError};
 
-/// An adaptive distribution over consecutive symbols starting at zero.
+/// One adaptive distribution for all positions, regardless of the preceding
+/// symbol.
 #[derive(Debug, Clone)]
-pub struct FenwickModel {
+pub struct Order0 {
     weights: Weights,
     max_denominator: u64,
 }
 
-impl FenwickModel {
+impl Order0 {
     /// Start each symbol and EOF with one count.
     /// Counts stop increasing when the total reaches the limit.
     ///
@@ -52,7 +51,7 @@ impl FenwickModel {
     }
 }
 
-impl Model for FenwickModel {
+impl Model for Order0 {
     type B = u64;
     type Symbol = usize;
     type ValueError = ValueError;
@@ -90,9 +89,9 @@ impl Model for FenwickModel {
 #[test]
 fn seeded_distribution() {
     for counts in [&[][..], &[0], &[u64::MAX], &[5]] {
-        assert!(FenwickModel::from_counts(counts, 5).is_err());
+        assert!(Order0::from_counts(counts, 5).is_err());
     }
-    let mut m = FenwickModel::from_counts(&[1, 2], 5).unwrap();
+    let mut m = Order0::from_counts(&[1, 2], 5).unwrap();
     assert_eq!(m.probability(Some(&1)).unwrap(), 2..4);
     m.update(Some(&0));
     m.update(None);
@@ -104,8 +103,8 @@ fn seeded_distribution() {
 #[test]
 fn uniform_budget_includes_eof() {
     let n = NonZeroUsize::new(2).unwrap();
-    assert!(FenwickModel::with_symbols(n, 2).is_err());
-    let mut m = FenwickModel::with_symbols(n, 3).unwrap();
+    assert!(Order0::with_symbols(n, 2).is_err());
+    let mut m = Order0::with_symbols(n, 3).unwrap();
     m.update(Some(&1));
     assert_eq!(m.denominator(), 3);
 }

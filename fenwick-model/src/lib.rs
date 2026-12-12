@@ -2,8 +2,11 @@
 
 use std::ops::Range;
 
-pub mod context_switching;
-pub mod simple;
+mod order0;
+mod order1;
+
+pub use order0::Order0;
+pub use order1::Order1;
 
 /// The initial distribution cannot be represented within its count budget.
 #[derive(Debug, thiserror::Error)]

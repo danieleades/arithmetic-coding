@@ -2,13 +2,13 @@ use std::{fs::File, hint::black_box, io::Read, num::NonZeroUsize, ops::Range};
 
 use arithmetic_coding::Model;
 use criterion::{Criterion, criterion_group, criterion_main};
-use fenwick_model::{ValueError, simple::FenwickModel};
+use fenwick_model::{Order0, ValueError};
 
 mod common;
 
 #[derive(Debug, Clone)]
 pub struct StringModel {
-    fenwick_model: FenwickModel,
+    fenwick_model: Order0,
 }
 
 impl StringModel {
@@ -16,7 +16,7 @@ impl StringModel {
     /// Panics if the alphabet and EOF exceed the model budget.
     #[must_use]
     pub fn new(symbols: NonZeroUsize) -> Self {
-        let fenwick_model = FenwickModel::with_symbols(symbols, 1 << 20).unwrap();
+        let fenwick_model = Order0::with_symbols(symbols, 1 << 20).unwrap();
         Self { fenwick_model }
     }
 }

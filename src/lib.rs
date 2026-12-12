@@ -15,6 +15,16 @@ pub mod encoder;
 
 pub use decoder::Decoder;
 pub use encoder::Encoder;
+/// Adaptive integer models, available with the `fenwick` feature.
+///
+/// ```
+/// use arithmetic_coding::fenwick;
+/// let shared = fenwick::Order0::from_counts(&[1, 3], 100)?;
+/// let conditional = fenwick::Order1::with_symbols(2.try_into()?, 100)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "fenwick")]
+pub use fenwick_model as fenwick;
 
 /// Errors that can occur during encoding or decoding.
 ///

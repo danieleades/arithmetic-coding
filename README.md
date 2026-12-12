@@ -66,3 +66,11 @@ This crate is heavily inspired by
 - [Data Compression With Arithmetic Coding - *Mark Nelson*, 2014](https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html)
 
 *Was this useful? [Buy me a coffee](https://github.com/sponsors/danieleades/sponsorships?sponsor=danieleades&preview=true&frequency=recurring&amount=5)*
+
+### Optional Fenwick models
+
+Enable the `fenwick` feature and import `arithmetic_coding::fenwick`.
+Use `fenwick::Order0` for a single adaptive distribution or `fenwick::Order1`
+to choose a distribution by the previous symbol. Both types come from the
+standalone [fenwick-model](fenwick-model) crate. The default build has no
+runtime dependency on either Fenwick crate.

@@ -4,7 +4,7 @@ use arithmetic_coding::Model;
 
 mod common;
 
-use fenwick_model::{ValueError, context_switching::FenwickModel};
+use fenwick_model::{Order1, ValueError};
 
 const ALPHABET: &str =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,\n-':()[]#*;\"!?*&é/àâè%@$";
@@ -12,7 +12,7 @@ const ALPHABET: &str =
 #[derive(Debug, Clone)]
 struct StringModel {
     alphabet: Vec<char>,
-    fenwick_model: FenwickModel,
+    fenwick_model: Order1,
 }
 
 impl StringModel {
@@ -20,8 +20,8 @@ impl StringModel {
         let alphabet: Vec<_> = ALPHABET.chars().collect();
         let size =
             std::num::NonZeroUsize::new(alphabet.len()).expect("ALPHABET contains characters");
-        let fenwick_model = FenwickModel::with_symbols(size, 1 << 17)
-            .expect("the count budget covers ALPHABET and EOF");
+        let fenwick_model =
+            Order1::with_symbols(size, 1 << 17).expect("the count budget covers ALPHABET and EOF");
         Self {
             alphabet,
             fenwick_model,

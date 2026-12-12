@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Replace `simple::FenwickModel` with `Order0` and
+  `context_switching::FenwickModel` with `Order1` at the crate root.
+  The constructor signatures, counts and encoded representation are unchanged.
+
 ## [0.1.1](https://github.com/danieleades/arithmetic-coding/compare/fenwick-model-v0.1.0...fenwick-model-v0.1.1) - 2025-03-11
 
 ### Other
