@@ -107,7 +107,7 @@ mod tests {
             let state = State::<u32>::new(precision).unwrap();
             for shift in 0..32 {
                 for max in [1u32 << shift, (1u32 << shift) - 1] {
-                    let bits = u32::BITS - max.leading_zeros();
+                    let bits = max.bit_width();
                     assert_eq!(
                         state.check_model(max).is_ok(),
                         max > 0 && bits + 2 <= precision && bits + precision <= 32

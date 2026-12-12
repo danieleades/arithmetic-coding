@@ -1,5 +1,5 @@
 //! Exercise finalisation at small precision, where endpoint cases are common.
-use std::{convert::Infallible, ops::Range};
+use std::ops::Range;
 
 use arithmetic_coding::{Decoder, Encoder, fixed_length};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter, BitsWritten};
@@ -14,9 +14,9 @@ struct Alphabet {
 impl fixed_length::Model for Alphabet {
     type B = u32;
     type Symbol = usize;
-    type ValueError = Infallible;
+    type ValueError = !;
 
-    fn probability(&self, &symbol: &usize) -> Result<Range<u32>, Infallible> {
+    fn probability(&self, &symbol: &usize) -> Result<Range<u32>, !> {
         Ok(self.cuts[symbol]..self.cuts[symbol + 1])
     }
 

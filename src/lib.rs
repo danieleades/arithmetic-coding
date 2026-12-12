@@ -15,9 +15,12 @@ pub mod encoder;
 pub use decoder::Decoder;
 pub use encoder::Encoder;
 
-/// Errors that can occur during encoding/decoding
+/// Errors that can occur during encoding or decoding.
+///
+/// `E` is the model's error for an invalid symbol. It defaults to the never
+/// type (`!`), so `Error` alone can represent only I/O and precision errors.
 #[derive(Debug, thiserror::Error)]
-pub enum Error<E = std::convert::Infallible> {
+pub enum Error<E = !> {
     /// Io error when reading/writing bits from a stream
     #[error(transparent)]
     Io(#[from] std::io::Error),

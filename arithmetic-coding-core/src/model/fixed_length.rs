@@ -20,7 +20,6 @@ use crate::BitStore;
 /// # Example
 ///
 /// ```
-/// # use std::convert::Infallible;
 /// # use std::ops::Range;
 /// #
 /// # use arithmetic_coding_core::fixed_length;
@@ -36,9 +35,9 @@ use crate::BitStore;
 /// impl fixed_length::Model for MyModel {
 ///     type B = u32;
 ///     type Symbol = Symbol;
-///     type ValueError = Infallible;
+///     type ValueError = !;
 ///
-///     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, Infallible> {
+///     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             Symbol::A => 0..1,
 ///             Symbol::B => 1..2,

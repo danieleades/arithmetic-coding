@@ -45,7 +45,7 @@ mod integer {
 }
 
 mod symbolic {
-    use std::{convert::Infallible, ops::Range};
+    use std::ops::Range;
 
     #[derive(Debug)]
     pub enum Symbol {
@@ -59,9 +59,9 @@ mod symbolic {
     impl arithmetic_coding::Model for Model {
         type B = u32;
         type Symbol = Symbol;
-        type ValueError = Infallible;
+        type ValueError = !;
 
-        fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Infallible> {
+        fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
                 None => 0..1,
                 Some(&Symbol::A) => 1..2,

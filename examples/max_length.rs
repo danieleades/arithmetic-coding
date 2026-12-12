@@ -1,4 +1,4 @@
-use std::{convert::Infallible, ops::Range};
+use std::ops::Range;
 
 use arithmetic_coding::max_length;
 
@@ -17,7 +17,7 @@ pub struct MyModel;
 impl max_length::Model for MyModel {
     type B = u32;
     type Symbol = Symbol;
-    type ValueError = Infallible;
+    type ValueError = !;
 
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Self::ValueError> {
         match symbol {

@@ -1,4 +1,4 @@
-use std::{convert::Infallible, ops::Range};
+use std::ops::Range;
 
 use arithmetic_coding::fixed_length;
 
@@ -19,7 +19,7 @@ pub struct MyModel;
 impl fixed_length::Model for MyModel {
     type B = u32;
     type Symbol = Symbol;
-    type ValueError = Infallible;
+    type ValueError = !;
 
     /// Given a symbol, return a unique interval representing the probability of
     /// that symbol occurring.

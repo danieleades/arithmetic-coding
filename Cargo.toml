@@ -2,7 +2,7 @@
 members = [".", "arithmetic-coding-core", "fenwick-model"]
 
 [workspace.package]
-rust-version = "1.85.0"
+rust-version = "1.100.0"
 edition = "2024"
 license = "MIT"
 keywords = ["compression", "encoding", "arithmetic-coding", "lossless"]

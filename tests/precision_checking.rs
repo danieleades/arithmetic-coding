@@ -1,4 +1,4 @@
-use std::{convert::Infallible, io::Cursor, ops::Range};
+use std::{io::Cursor, ops::Range};
 
 use arithmetic_coding::{Decoder, Encoder, decoder, encoder};
 use arithmetic_coding_core::one_shot;
@@ -9,7 +9,7 @@ struct SmallModel;
 impl one_shot::Model for SmallModel {
     type B = u64;
     type Symbol = u64;
-    type ValueError = Infallible;
+    type ValueError = !;
 
     fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
         #[allow(clippy::range_plus_one)]
@@ -30,7 +30,7 @@ struct BigModel;
 impl one_shot::Model for BigModel {
     type B = u64;
     type Symbol = u64;
-    type ValueError = Infallible;
+    type ValueError = !;
 
     fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
         #[allow(clippy::range_plus_one)]
