@@ -22,3 +22,14 @@ For explicit context selection, keep one model per context and choose which
 one to use before each symbol. For automatic switching based on the preceding
 symbol, see `context_switching::FenwickModel`. It allocates a full table for
 every previous symbol, so its storage grows quadratically with alphabet size.
+
+For a uniform alphabet, use a nonzero size and allow room for EOF.
+
+```rust
+use std::num::NonZeroUsize;
+use fenwick_model::simple::FenwickModel;
+
+let size = NonZeroUsize::new(256).unwrap();
+let model = FenwickModel::builder(size, 4096).build()?;
+# Ok::<(), fenwick_model::InvalidCounts>(())
+```

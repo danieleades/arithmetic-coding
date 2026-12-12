@@ -12,11 +12,15 @@ pub struct StringModel {
 }
 
 impl StringModel {
+    /// # Panics
+    /// Panics if the alphabet is empty or exceeds the model budget.
     #[must_use]
     pub fn new(symbols: usize) -> Self {
-        let fenwick_model = FenwickModel::builder(symbols, 1 << 20)
-            .panic_on_saturation()
-            .build();
+        let fenwick_model =
+            FenwickModel::builder(std::num::NonZeroUsize::new(symbols).unwrap(), 1 << 20)
+                .panic_on_saturation()
+                .build()
+                .unwrap();
         Self { fenwick_model }
     }
 }

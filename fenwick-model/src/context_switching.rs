@@ -1,9 +1,11 @@
 //! Fenwick tree based context-switching model
 
+use std::num::NonZeroUsize;
+
 use arithmetic_coding_core::Model;
 
 use super::Weights;
-use crate::ValueError;
+use crate::{InvalidCounts, ValueError};
 
 #[derive(Debug, Clone)]
 pub struct FenwickModel {
@@ -15,22 +17,24 @@ pub struct FenwickModel {
 impl FenwickModel {
     /// Allocate one uniform table per previous symbol and one for EOF.
     ///
-    /// # Panics
-    /// Panics for an empty alphabet or insufficient count limit.
-    #[must_use]
-    pub fn with_symbols(symbols: usize, max_denominator: u64) -> Self {
-        assert!(symbols > 0 && (symbols as u64) < max_denominator);
+    /// # Errors
+    /// The limit must accommodate one count per symbol and one for EOF.
+    pub fn with_symbols(size: NonZeroUsize, max_denominator: u64) -> Result<Self, InvalidCounts> {
+        let symbols = crate::validate_size(size, max_denominator)?;
+        if symbols >= isize::MAX as usize / size_of::<Weights>() {
+            return Err(InvalidCounts);
+        }
         let mut contexts = Vec::with_capacity(symbols + 1);
 
         for _ in 0..=symbols {
             contexts.push(Weights::new(symbols));
         }
 
-        Self {
+        Ok(Self {
             contexts,
             current_context: 1,
             max_denominator,
-        }
+        })
     }
 
     fn context(&self) -> &Weights {
@@ -78,7 +82,9 @@ impl Model for FenwickModel {
 
 #[test]
 fn saturated_contexts_still_switch() {
-    let mut model = FenwickModel::with_symbols(2, 4);
+    let size = NonZeroUsize::new(2).unwrap();
+    assert!(FenwickModel::with_symbols(size, 2).is_err());
+    let mut model = FenwickModel::with_symbols(size, 4).unwrap();
     assert!(model.probability(Some(&2)).is_err());
     model.update(Some(&0));
     assert_eq!(model.denominator(), 4);

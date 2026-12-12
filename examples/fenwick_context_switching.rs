@@ -16,9 +16,15 @@ pub struct StringModel {
 }
 
 impl StringModel {
+    /// # Panics
+    /// Panics for an empty alphabet or if its initial counts exceed the limit.
     #[must_use]
     pub fn new(alphabet: Vec<char>) -> Self {
-        let fenwick_model = FenwickModel::with_symbols(alphabet.len(), 1 << 17);
+        let fenwick_model = FenwickModel::with_symbols(
+            std::num::NonZeroUsize::new(alphabet.len()).unwrap(),
+            1 << 17,
+        )
+        .unwrap();
         Self {
             alphabet,
             fenwick_model,

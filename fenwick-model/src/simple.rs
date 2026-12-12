@@ -1,9 +1,11 @@
 //! Adaptive counts for a single alphabet.
 
+use std::num::NonZeroUsize;
+
 use arithmetic_coding_core::Model;
 
 use super::Weights;
-use crate::ValueError;
+use crate::{InvalidCounts, ValueError};
 
 /// An adaptive distribution over consecutive symbols starting at zero.
 #[derive(Debug, Clone)]
@@ -17,42 +19,40 @@ pub struct FenwickModel {
 #[must_use]
 #[derive(Debug)]
 pub struct Builder {
-    model: FenwickModel,
+    n_symbols: NonZeroUsize,
+    max_denominator: u64,
+    panic_on_saturation: bool,
 }
 
 impl Builder {
-    fn new(n_symbols: usize, max_denominator: u64) -> Self {
-        let weights = Weights::new(n_symbols);
-        let model = FenwickModel {
-            weights,
-            max_denominator,
-            panic_on_saturation: false,
-        };
-        Self { model }
-    }
-
     /// Enable a debug assertion on updates after the total reaches the limit.
     pub const fn panic_on_saturation(mut self) -> Self {
-        self.model.panic_on_saturation = true;
+        self.panic_on_saturation = true;
         self
     }
 
-    #[must_use]
     /// Construct the configured model.
-    pub fn build(self) -> FenwickModel {
-        self.model
+    ///
+    /// # Errors
+    /// The limit must accommodate one count per symbol and one for EOF.
+    pub fn build(self) -> Result<FenwickModel, InvalidCounts> {
+        let n = crate::validate_size(self.n_symbols, self.max_denominator)?;
+        Ok(FenwickModel {
+            weights: Weights::new(n),
+            max_denominator: self.max_denominator,
+            panic_on_saturation: self.panic_on_saturation,
+        })
     }
 }
 
 impl FenwickModel {
     /// Start every symbol and EOF with one count.
-    ///
-    /// # Panics
-    /// Panics for an empty alphabet or a limit too small for the initial
-    /// counts.
-    pub fn builder(n_symbols: usize, max_denominator: u64) -> Builder {
-        assert!(n_symbols > 0 && (n_symbols as u64) < max_denominator);
-        Builder::new(n_symbols, max_denominator)
+    pub const fn builder(n_symbols: NonZeroUsize, max_denominator: u64) -> Builder {
+        Builder {
+            n_symbols,
+            max_denominator,
+            panic_on_saturation: false,
+        }
     }
 }
 
@@ -97,11 +97,6 @@ impl Model for FenwickModel {
     }
 }
 
-/// The initial distribution cannot be represented within its count budget.
-#[derive(Debug, thiserror::Error)]
-#[error("expected nonempty positive counts with room for one EOF count")]
-pub struct InvalidCounts;
-
 impl FenwickModel {
     /// Start with one positive count per symbol and reserve one count for EOF.
     /// Counts stop increasing once their sum reaches the limit.
@@ -140,4 +135,13 @@ fn seeded_distribution() {
     assert_eq!(m.denominator(), 5);
     assert_eq!(m.symbol(2), Some(0));
     assert_eq!(m.symbol(3), Some(1));
+}
+
+#[test]
+fn uniform_budget_includes_eof() {
+    let n = NonZeroUsize::new(2).unwrap();
+    assert!(FenwickModel::builder(n, 2).build().is_err());
+    let mut m = FenwickModel::builder(n, 3).build().unwrap();
+    m.update(Some(&1));
+    assert_eq!(m.denominator(), 3);
 }
