@@ -4,10 +4,7 @@ use std::{io, ops::Range};
 
 use bitstream_io::BitRead;
 
-use crate::{
-    BitStore, Model,
-    common::{self, assert_precision_sufficient},
-};
+use crate::{BitStore, Model, PrecisionError, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
@@ -46,41 +43,22 @@ where
 {
     /// Construct a new [`Decoder`]
     ///
-    /// The 'precision' of the encoder is maximised, based on the number of bits
-    /// needed to represent the [`Model::max_denominator`]. 'precision' bits is
-    /// equal to [`BitStore::BITS`] - [`Model::max_denominator`] bits.
+    /// Choose the highest precision that leaves room for scaling.
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`BitStore::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::max_denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic.
-    pub fn new(model: M, input: R) -> Self {
-        let frequency_bits = model.max_denominator().log2() + 1;
-        let precision = M::B::BITS - frequency_bits;
+    /// # Errors
+    /// Returns an error if the model cannot fit the register.
+    pub fn new(model: M, input: R) -> Result<Self, PrecisionError> {
+        let precision = common::default_precision(model.max_denominator())?;
 
         Self::with_precision(model, input, precision)
     }
 
     /// Construct a new [`Decoder`] with a custom precision
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`BitStore::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::max_denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic.
-    pub fn with_precision(model: M, input: R, precision: u32) -> Self {
-        let state = State::new(precision, input);
+    /// # Errors
+    /// Returns an error if the precision or model is incompatible.
+    pub fn with_precision(model: M, input: R, precision: u32) -> Result<Self, PrecisionError> {
+        let state = State::new(precision, input)?;
         Self::with_state(state, model)
     }
 
@@ -89,13 +67,13 @@ where
     /// This is useful for manually chaining a shared buffer through multiple
     /// decoders.
     ///
-    /// # Panics
-    /// Panics if the model's maximum denominator is incompatible with the
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
     /// stream precision.
-    pub fn with_state(state: State<M::B, R>, model: M) -> Self {
-        assert_precision_sufficient::<M>(model.max_denominator(), state.state.precision);
+    pub fn with_state(state: State<M::B, R>, model: M) -> Result<Self, PrecisionError> {
+        state.state.check_model(model.max_denominator())?;
 
-        Self { model, state }
+        Ok(Self { model, state })
     }
 
     /// Return an iterator over the decoded symbols.
@@ -124,10 +102,10 @@ where
     /// Allows for chaining multiple sequences of symbols from a single stream
     /// of bits
     ///
-    /// # Panics
-    /// Panics if the model's maximum denominator is incompatible with the
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
     /// stream precision.
-    pub fn chain<X>(self, model: X) -> Decoder<X, R>
+    pub fn chain<X>(self, model: X) -> Result<Decoder<X, R>, PrecisionError>
     where
         X: Model<B = M::B>,
     {
@@ -179,28 +157,29 @@ impl<B: BitStore, R: BitRead> State<B, R> {
     /// Both endpoints must switch models at the same symbol boundary.
     /// A model passed by value is dropped with the binding.
     ///
-    /// # Panics
-    /// Panics if the maximum denominator is incompatible with the stream
-    /// precision.
-    pub fn with_model<M: Model<B = B>>(&mut self, model: M) -> Bound<'_, M, R> {
-        assert_precision_sufficient::<M>(model.max_denominator(), self.state.precision);
-        Bound { state: self, model }
+    /// # Errors
+    /// Returns an error if the maximum denominator is incompatible with the
+    /// stream precision.
+    pub fn with_model<M: Model<B = B>>(
+        &mut self,
+        model: M,
+    ) -> Result<Bound<'_, M, R>, PrecisionError> {
+        self.state.check_model(model.max_denominator())?;
+        Ok(Bound { state: self, model })
     }
 
     /// Decode a field with no end symbol.
     ///
     /// # Errors
     /// Returns an input error or an unexpected end symbol.
-    ///
-    /// # Panics
-    /// Panics if the model is incompatible with the stream precision.
+    /// Incompatible precision is rejected before processing the field.
     pub fn decode_one<M: crate::one_shot::Model<B = B>>(
         &mut self,
         model: M,
-    ) -> io::Result<M::Symbol> {
-        self.with_model(crate::one_shot::Wrapper::new(model))
+    ) -> Result<M::Symbol, crate::Error<std::convert::Infallible>> {
+        self.with_model(crate::one_shot::Wrapper::new(model))?
             .decode()?
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData).into())
     }
 
     fn decode_symbol<M: Model<B = B>>(&mut self, model: &mut M) -> io::Result<Option<M::Symbol>> {
@@ -282,19 +261,19 @@ where
     /// Create a new [`State`] from an input stream of bits with a given
     /// precision.
     ///
-    /// # Panics
-    /// Panics unless the precision is at least two and less than the register
-    /// width.
-    pub fn new(precision: u32, input: R) -> Self {
-        let state = common::State::new(precision);
+    /// # Errors
+    /// Returns an error unless the precision is at least two and less than the
+    /// register width.
+    pub fn new(precision: u32, input: R) -> Result<Self, PrecisionError> {
+        let state = common::State::new(precision)?;
         let x = B::ZERO;
 
-        Self {
+        Ok(Self {
             state,
             input,
             x,
             uninitialised: true,
-        }
+        })
     }
 
     fn normalise(&mut self) -> io::Result<()> {
