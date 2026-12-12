@@ -84,7 +84,9 @@ where
 
     /// Encode the symbols and EOF, finish the stream and return the bit writer.
     ///
-    /// Uses [`Self::finish`]. The writer may still contain a partial byte.
+    /// Uses [`Self::finish`]. If you passed the writer by value, recover it
+    /// here to align the last byte and retrieve the buffer. If you passed
+    /// `&mut writer`, you can ignore the returned reference.
     ///
     /// ```
     /// # use arithmetic_coding::{Encoder, Error, Model};
@@ -136,17 +138,19 @@ where
         Ok(())
     }
 
-    /// Finish the arithmetic stream and return the bit writer.
+    /// Finish encoding and return the bit writer.
     ///
-    /// Any bits that follow will leave the decoded symbols unchanged.
+    /// Use this by default. For example, you can append a checksum without
+    /// changing how the message decodes. Keep track of where the checksum
+    /// starts, because the decoder may read past the last bit of the message.
     ///
-    /// Writes pending bits plus zero, one or two termination bits. This may
-    /// write nothing, even for a nonempty message. The decoder can read ahead,
-    /// so frame streams separately or use [`Self::chain`] to share a stream.
+    /// If the bits already written uniquely identify the message, this
+    /// writes nothing. Otherwise it writes the bits needed to distinguish
+    /// the message regardless of what follows.
     ///
-    /// [`Self::encode_all`] calls this after encoding EOF. When encoding
-    /// manually, encode EOF first. Neither finaliser aligns the output to a
-    /// byte boundary or flushes the underlying writer.
+    /// [`Self::encode_all`] handles EOF and calls this method for you. When
+    /// encoding manually, call `encode(None)` first. Call `byte_align()` on
+    /// the returned writer if the next field must start on a byte boundary.
     ///
     /// # Errors
     ///
@@ -155,16 +159,20 @@ where
         self.state.finish()
     }
 
-    /// Finish an isolated stream and return the bit writer.
+    /// Finish encoding with at most one extra bit and return the bit writer.
     ///
-    /// Writes at most one more bit. Give the decoder a reader
-    /// limited to the encoded payload, with zero padding to the next byte.
-    /// [`Decoder`](crate::Decoder) supplies zeros beyond the end of that reader.
-    /// Unrelated trailing data can silently change the decoded symbols.
+    /// This saves space by omitting zeros that the [`Decoder`](crate::Decoder)
+    /// supplies when it reaches the end of its input. Use it only when you
+    /// can give the decoder exactly the bytes of this message.
     ///
-    /// Like [`Self::finish`], this consumes the encoder without encoding EOF
-    /// or aligning the output. Even a long message can have a short encoding
-    /// when many pending bits are implicit.
+    /// For example, if the first three bytes of a packet hold the message
+    /// and the fourth holds a checksum, pass `&packet[..3]` to the bit
+    /// reader. Passing the entire packet lets the decoder use checksum bits
+    /// in place of the omitted zeros. That can silently change the result.
+    ///
+    /// Encode EOF with `encode(None)` first. Call `byte_align()` on the
+    /// returned writer to fill any unused bits in the last byte with zeros.
+    /// If you cannot guarantee those zeros, use [`Self::finish`].
     ///
     /// # Errors
     ///

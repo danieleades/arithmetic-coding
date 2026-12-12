@@ -21,10 +21,10 @@ where
     M: Model,
     I: IntoIterator<Item = M::Symbol>,
 {
-    let bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, bitwriter);
+    let mut bitwriter = BitWriter::endian(Vec::new(), BigEndian);
+    let encoder = Encoder::new(model, &mut bitwriter);
 
-    let mut bitwriter = encoder.encode_all(input).unwrap();
+    encoder.encode_all(input).unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()

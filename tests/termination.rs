@@ -2,7 +2,7 @@
 use std::{convert::Infallible, ops::Range};
 
 use arithmetic_coding::{Decoder, Encoder, fixed_length};
-use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
+use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter, BitsWritten};
 
 #[derive(Clone, Copy)]
 struct Alphabet {
@@ -48,10 +48,9 @@ enum Finish {
     ImplicitZeros,
 }
 
-fn encode(model: Alphabet, input: &[usize], finish: Finish) -> Vec<u8> {
-    let writer = BitWriter::endian(Vec::new(), BigEndian);
+fn encode_into<W: BitWrite>(model: Alphabet, input: &[usize], finish: Finish, writer: W) -> W {
     let mut encoder = Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6);
-    let mut writer = if matches!(finish, Finish::ImplicitZeros) {
+    if matches!(finish, Finish::ImplicitZeros) {
         for symbol in input {
             encoder.encode(Some(symbol)).unwrap();
         }
@@ -59,7 +58,12 @@ fn encode(model: Alphabet, input: &[usize], finish: Finish) -> Vec<u8> {
         encoder.finish_with_implicit_zeros().unwrap()
     } else {
         encoder.encode_all(input.iter().copied()).unwrap()
-    };
+    }
+}
+
+fn encode(model: Alphabet, input: &[usize], finish: Finish) -> Vec<u8> {
+    let writer = BitWriter::endian(Vec::new(), BigEndian);
+    let mut writer = encode_into(model, input, finish, writer);
     if matches!(finish, Finish::FollowedByOnes) {
         // Start the suffix at the very next bit, even inside a byte.
         for _ in 0..8 {
@@ -68,6 +72,42 @@ fn encode(model: Alphabet, input: &[usize], finish: Finish) -> Vec<u8> {
     }
     writer.byte_align().unwrap();
     writer.into_writer()
+}
+
+// Equal thirds at six bits of precision. Count bits before byte alignment,
+// since padding can hide a longer ending even when the bytes match exactly.
+#[test_case::test_case(&[0], &[0x20], (2, &[0x00]), (1, &[0x00]); "lower third")]
+#[test_case::test_case(&[1], &[0x60], (3, &[0x60]), (1, &[0x80]); "middle third")]
+#[test_case::test_case(&[2], &[0xc0], (2, &[0xc0]), (2, &[0xc0]); "upper third")]
+#[test_case::test_case(&[0; 5], &[0x00, 0x40], (8, &[0x00]), (8, &[0x00]); "exact byte")]
+#[test_case::test_case(
+    &[0, 1, 2, 0, 1], &[0x2f, 0x80], (9, &[0x2f, 0x80]), (4, &[0x30]);
+    "implicit zeros save a byte"
+)]
+#[test_case::test_case(
+    &[0, 0, 1, 1, 2, 0, 2], &[0x0e, 0x68], (11, &[0x0e, 0x60]), (11, &[0x0e, 0x60]);
+    "shorter within a byte"
+)]
+fn golden_encodings(
+    input: &[usize],
+    legacy: &[u8],
+    ordinary: (u32, &[u8]),
+    implicit: (u32, &[u8]),
+) {
+    let model = Alphabet {
+        cuts: &[0, 1, 2, 3],
+        length: input.len(),
+    };
+    assert_eq!(decode(model, legacy), input);
+    for (finish, (bits, bytes)) in [
+        (Finish::Ordinary, ordinary),
+        (Finish::ImplicitZeros, implicit),
+    ] {
+        let counter = encode_into(model, input, finish, BitsWritten::<u32>::new());
+        assert_eq!(counter.written(), bits);
+        assert_eq!(encode(model, input, finish), bytes);
+        assert_eq!(decode(model, bytes), input);
+    }
 }
 
 #[test]

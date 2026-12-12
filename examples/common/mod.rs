@@ -25,10 +25,10 @@ where
     M: Model,
     I: IntoIterator<Item = M::Symbol>,
 {
-    let bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, bitwriter);
-
-    let mut bitwriter = encoder.encode_all(input).unwrap();
+    // Give the encoder the writer by value. encode_all returns it so we can
+    // pad the last byte and retrieve the buffer.
+    let writer = BitWriter::endian(Vec::new(), BigEndian);
+    let mut bitwriter = Encoder::new(model, writer).encode_all(input).unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()
