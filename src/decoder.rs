@@ -187,6 +187,22 @@ impl<B: BitStore, R: BitRead> State<B, R> {
         Bound { state: self, model }
     }
 
+    /// Decode a field with no end symbol.
+    ///
+    /// # Errors
+    /// Returns an input error or an unexpected end symbol.
+    ///
+    /// # Panics
+    /// Panics if the model is incompatible with the stream precision.
+    pub fn decode_one<M: crate::one_shot::Model<B = B>>(
+        &mut self,
+        model: M,
+    ) -> io::Result<M::Symbol> {
+        self.with_model(crate::one_shot::Wrapper::new(model))
+            .decode()?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
+    }
+
     fn decode_symbol<M: Model<B = B>>(&mut self, model: &mut M) -> io::Result<Option<M::Symbol>> {
         self.initialise()?;
 
@@ -220,6 +236,27 @@ impl<M: Model, R: BitRead> Bound<'_, M, R> {
     /// Panics if the model violates its denominator or inverse lookup contract.
     pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
         self.state.decode_symbol(&mut self.model)
+    }
+
+    /// Yield symbols until the model's end symbol or the first I/O error.
+    ///
+    /// The iterator owns the binding. Dropping it early leaves the stream at
+    /// the next symbol. It does not skip the rest of the sequence. Discard
+    /// the stream after an I/O error. For untrusted input, enforce a symbol
+    /// limit because the decoder reads zeros after the input ends.
+    pub fn decode_sequence(
+        mut self,
+    ) -> impl std::iter::FusedIterator<Item = io::Result<M::Symbol>> {
+        let mut failed = false;
+        std::iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let item = self.decode().transpose()?;
+            failed = item.is_err();
+            Some(item)
+        })
+        .fuse()
     }
 }
 
