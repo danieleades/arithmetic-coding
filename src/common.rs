@@ -38,6 +38,14 @@ where
         self.half() + self.quarter()
     }
 
+    pub fn contains_lower_half(&self) -> bool {
+        self.low == B::ZERO && self.high >= self.half()
+    }
+
+    pub fn contains_upper_half(&self) -> bool {
+        self.low < self.half() && self.high == (B::ONE << self.precision) - B::ONE
+    }
+
     pub fn scale(&mut self, p: Range<B>, denominator: B) {
         let range = self.high - self.low + B::ONE;
 

@@ -13,7 +13,7 @@ use crate::{
 
 /// An arithmetic encoder
 ///
-/// An arithmetic decoder converts a stream of symbols into a stream of bits,
+/// An arithmetic encoder converts a stream of symbols into a stream of bits,
 /// using a predictive [`Model`].
 #[derive(Debug)]
 pub struct Encoder<M, W>
@@ -82,25 +82,35 @@ where
         Self { model, state }
     }
 
-    /// Encode a stream of symbols into the provided output.
+    /// Encode the symbols and EOF, finish the stream and return the bit writer.
     ///
-    /// This method will encode all the symbols in the iterator, followed by EOF
-    /// (`None`), and then call [`Encoder::flush`].
+    /// Uses [`Self::finish`]. If you passed the writer by value, recover it
+    /// here to align the last byte and retrieve the buffer. If you passed
+    /// `&mut writer`, you can ignore the returned reference.
+    ///
+    /// ```
+    /// # use arithmetic_coding::{Encoder, Error, Model};
+    /// # use bitstream_io::{BigEndian, BitWrite, BitWriter};
+    /// # fn compress<M: Model>(model: M, symbols: Vec<M::Symbol>) -> Result<Vec<u8>, Error<M::ValueError>> {
+    /// let writer = BitWriter::endian(Vec::new(), BigEndian);
+    /// let mut writer = Encoder::new(model, writer).encode_all(symbols)?;
+    /// writer.byte_align()?;
+    /// Ok(writer.into_writer())
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
-    /// This method can fail if the underlying [`BitWrite`] cannot be written
-    /// to.
+    /// Returns an error if the model rejects a symbol or EOF, or a write fails.
     pub fn encode_all(
         mut self,
         symbols: impl IntoIterator<Item = M::Symbol>,
-    ) -> Result<(), Error<M::ValueError>> {
+    ) -> Result<W, Error<M::ValueError>> {
         for symbol in symbols {
             self.encode(Some(&symbol))?;
         }
         self.encode(None)?;
-        self.flush()?;
-        Ok(())
+        Ok(self.finish()?)
     }
 
     /// Encode a symbol into the provided output.
@@ -108,12 +118,12 @@ where
     /// When you finish encoding symbols, you must manually encode an EOF symbol
     /// by calling [`Encoder::encode`] with `None`.
     ///
-    /// The internal buffer must be manually flushed using [`Encoder::flush`].
+    /// Finish the last model with [`Self::finish`] or
+    /// [`Self::finish_with_implicit_zeros`].
     ///
     /// # Errors
     ///
-    /// This method can fail if the underlying [`BitWrite`] cannot be written
-    /// to.
+    /// Returns an error if the model rejects the symbol or a write fails.
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
         let p = self.model.probability(symbol).map_err(Error::ValueError)?;
         let denominator = self.model.denominator();
@@ -128,18 +138,47 @@ where
         Ok(())
     }
 
-    /// Flush any pending bits from the buffer
+    /// Finish encoding and return the bit writer.
     ///
-    /// This method must be called when you finish writing symbols to a stream
-    /// of bits. This is called automatically when you use
-    /// [`Encoder::encode_all`].
+    /// Use this by default. For example, you can append a checksum without
+    /// changing how the message decodes. Keep track of where the checksum
+    /// starts, because the decoder may read past the last bit of the message.
+    ///
+    /// If the bits already written uniquely identify the message, this
+    /// writes nothing. Otherwise it writes the bits needed to distinguish
+    /// the message regardless of what follows.
+    ///
+    /// [`Self::encode_all`] handles EOF and calls this method for you. When
+    /// encoding manually, call `encode(None)` first. Call `byte_align()` on
+    /// the returned writer if the next field must start on a byte boundary.
     ///
     /// # Errors
     ///
-    /// This method can fail if the underlying [`BitWrite`] cannot be written
-    /// to.
-    pub fn flush(self) -> io::Result<()> {
-        self.state.flush()
+    /// Returns any error from the bit writer.
+    pub fn finish(self) -> io::Result<W> {
+        self.state.finish()
+    }
+
+    /// Finish encoding with at most one extra bit and return the bit writer.
+    ///
+    /// This saves space by omitting zeros that the [`Decoder`](crate::Decoder)
+    /// supplies when it reaches the end of its input. Use it only when you
+    /// can give the decoder exactly the bytes of this message.
+    ///
+    /// For example, if the first three bytes of a packet hold the message
+    /// and the fourth holds a checksum, pass `&packet[..3]` to the bit
+    /// reader. Passing the entire packet lets the decoder use checksum bits
+    /// in place of the omitted zeros. That can silently change the result.
+    ///
+    /// Encode EOF with `encode(None)` first. Call `byte_align()` on the
+    /// returned writer to fill any unused bits in the last byte with zeros.
+    /// If you cannot guarantee those zeros, use [`Self::finish`].
+    ///
+    /// # Errors
+    ///
+    /// Returns any error from the bit writer.
+    pub fn finish_with_implicit_zeros(self) -> io::Result<W> {
+        self.state.finish_with_implicit_zeros()
     }
 
     /// Return the internal model and state of the encoder.
@@ -230,21 +269,107 @@ where
         Ok(())
     }
 
-    /// Flush the internal buffer and write all remaining bits to the output.
-    /// This method MUST be called when you finish writing symbols to ensure
-    /// they are fully written to the output.
+    /// Finish the stream as described in [`Encoder::finish`].
     ///
     /// # Errors
     ///
-    /// This method can fail if the output cannot be written to
-    pub fn flush(mut self) -> io::Result<()> {
-        self.pending += 1;
-        if self.state.low <= self.state.quarter() {
-            self.emit(false)?;
-        } else {
-            self.emit(true)?;
+    /// Returns any error from the bit writer.
+    pub fn finish(mut self) -> io::Result<W> {
+        // The normalised interval straddles half. Choose a complete binary
+        // prefix inside it so any following bits give the same symbols.
+        match (
+            self.state.contains_lower_half(),
+            self.state.contains_upper_half(),
+        ) {
+            (true, true) if self.pending == 0 => {}
+            // Even a full interval needs a leading bit to resolve pending bits.
+            (true, _) => self.emit(false)?,
+            (false, true) => self.emit(true)?,
+            // Otherwise normalisation guarantees that 01 or 10 fits.
+            (false, false) => {
+                let bit = self.state.low > self.state.quarter();
+                self.emit(bit)?;
+                self.output.write_bit(!bit)?;
+            }
         }
+        Ok(self.output)
+    }
 
-        Ok(())
+    /// Finish the stream as described in
+    /// [`Encoder::finish_with_implicit_zeros`].
+    ///
+    /// # Errors
+    ///
+    /// Returns any error from the bit writer.
+    pub fn finish_with_implicit_zeros(mut self) -> io::Result<W> {
+        // With no deferred bits, implicit zeros alone select zero if it
+        // lies in the interval. Otherwise 0.1000… selects the midpoint.
+        // Every middle-half rescaling fixes that point, so the deferred
+        // complements of the leading one can all be implicit zeros.
+        if self.pending != 0 || self.state.low != B::ZERO {
+            self.output.write_bit(true)?;
+        }
+        Ok(self.output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bitstream_io::{BigEndian, BitWrite, BitWriter};
+
+    use super::State;
+
+    // Mark the end before byte alignment so we can measure even empty codes.
+    fn suffix(mut writer: BitWriter<Vec<u8>, BigEndian>) -> (u32, u32) {
+        writer.write_bit(true).unwrap();
+        writer.byte_align().unwrap();
+        let bytes = writer.into_writer();
+        assert_eq!(bytes.len(), 1);
+        let marked = u32::from(bytes[0]);
+        let padding = marked.trailing_zeros();
+        (marked >> (padding + 1), 7 - padding)
+    }
+
+    #[test]
+    fn shortest_safe_suffix_for_every_normalised_six_bit_interval() {
+        for low in 0..32 {
+            for high in 32..64 {
+                if low >= 16 && high < 48 {
+                    continue; // Normalisation would rescale the middle half.
+                }
+                for pending in 0..=5 {
+                    let state = || {
+                        let mut s = State::new(6, BitWriter::endian(Vec::new(), BigEndian));
+                        s.state.low = low;
+                        s.state.high = high;
+                        s.pending = pending;
+                        s
+                    };
+
+                    // Undo each deferred middle-half rescaling. On a grid
+                    // twice as fine the same interval shifts right by a
+                    // quarter of the new grid. Keep the upper end exclusive.
+                    let grid = 64_u32 << pending;
+                    let offset = (grid - 64) / 2;
+                    let valid = low + offset..high + 1 + offset;
+
+                    let (prefix, len) = suffix(state().finish().unwrap());
+                    let width = grid >> len;
+                    assert!(valid.start <= prefix * width);
+                    assert!((prefix + 1) * width <= valid.end);
+                    // A shorter prefix would contain an aligned block of
+                    // twice the width. Even the first such block starts too
+                    // late to fit.
+                    if len > 0 {
+                        let larger = 2 * width;
+                        assert!(valid.start.next_multiple_of(larger) + larger > valid.end);
+                    }
+
+                    let (prefix, len) = suffix(state().finish_with_implicit_zeros().unwrap());
+                    assert!(valid.contains(&(prefix * (grid >> len))));
+                    assert_eq!(len, u32::from(!valid.contains(&0)));
+                }
+            }
+        }
     }
 }

@@ -13,8 +13,13 @@ use crate::{
 
 /// An arithmetic decoder
 ///
-/// An arithmetic decoder converts a stream of bytes into a stream of some
-/// output symbol, using a predictive [`Model`].
+/// Converts bits into symbols using a predictive [`Model`].
+///
+/// The decoder reads ahead and treats the end of the reader as an infinite
+/// sequence of zero bits. When using
+/// [`finish_with_implicit_zeros`](crate::Encoder::finish_with_implicit_zeros), limit the
+/// reader to the encoded payload. A truncated stream can also decode
+/// successfully with incorrect symbols.
 #[derive(Debug)]
 pub struct Decoder<M, R>
 where
