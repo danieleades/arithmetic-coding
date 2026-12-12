@@ -69,7 +69,8 @@ This crate is heavily inspired by
 
 ### Optional Fenwick models
 
-Enable the `fenwick` feature to use
-`arithmetic_coding::fenwick::simple::FenwickModel`. The standalone
-`fenwick-model` crate depends on the model traits alone. The default
-arithmetic coder has no runtime dependency on either Fenwick crate.
+Enable the `fenwick` feature and import `arithmetic_coding::fenwick`.
+Use `fenwick::Order0` for a single adaptive distribution or `fenwick::Order1`
+to choose a distribution by the previous symbol. Both types come from the
+standalone [fenwick-model](fenwick-model) crate. The default build has no
+runtime dependency on either Fenwick crate.

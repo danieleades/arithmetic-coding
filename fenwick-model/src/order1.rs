@@ -1,5 +1,3 @@
-//! Fenwick tree based context-switching model
-
 use std::num::NonZeroUsize;
 
 use arithmetic_coding_core::Model;
@@ -7,14 +5,19 @@ use arithmetic_coding_core::Model;
 use super::Weights;
 use crate::{InvalidCounts, ValueError};
 
+/// An adaptive distribution for each preceding symbol.
+///
+/// The first symbol uses the table for previous symbol zero. EOF selects its
+/// own table. Each table stops learning independently at the count limit.
+/// Storage grows quadratically with the alphabet size.
 #[derive(Debug, Clone)]
-pub struct FenwickModel {
+pub struct Order1 {
     contexts: Vec<Weights>,
     current_context: usize,
     max_denominator: u64,
 }
 
-impl FenwickModel {
+impl Order1 {
     /// Allocate one uniform table per previous symbol and one for EOF.
     ///
     /// # Errors
@@ -46,7 +49,7 @@ impl FenwickModel {
     }
 }
 
-impl Model for FenwickModel {
+impl Model for Order1 {
     type B = u64;
     type Symbol = usize;
     type ValueError = ValueError;
@@ -84,8 +87,8 @@ impl Model for FenwickModel {
 #[test]
 fn saturated_contexts_still_switch() {
     let size = NonZeroUsize::new(2).unwrap();
-    assert!(FenwickModel::with_symbols(size, 2).is_err());
-    let mut model = FenwickModel::with_symbols(size, 4).unwrap();
+    assert!(Order1::with_symbols(size, 2).is_err());
+    let mut model = Order1::with_symbols(size, 4).unwrap();
     assert!(model.probability(Some(&2)).is_err());
     model.update(Some(&0));
     assert_eq!(model.denominator(), 4);

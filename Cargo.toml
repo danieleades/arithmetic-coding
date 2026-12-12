@@ -33,7 +33,7 @@ rust-version.workspace = true
 fenwick = ["dep:fenwick-model"]
 
 [dependencies]
-fenwick-model = { path = "./fenwick-model", version = "0.2", optional = true }
+fenwick-model = { path = "./fenwick-model", version = "0.3", optional = true }
 arithmetic-coding-core = { path = "./arithmetic-coding-core", version = "0.4.2" }
 bitstream-io = "4.4.0"
 thiserror = { workspace = true }

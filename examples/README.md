@@ -18,13 +18,13 @@ An example that uses a fixed length of symbols, rather than encoding EOF. Uses t
 
 Encodes the entire text of "The Adventures of Sherlock Holmes". By allowing a subset 'alphabet' of all possible characters, greater compression is achieved.
 
-## [Fenwick Tree (Adaptive)](./fenwick_adaptive.rs)
+## [Fenwick Tree (Order 0)](./fenwick_adaptive.rs)
 
 Encodes "The Adventures of Sherlock Holmes" using an adaptive model based on [fenwick trees](https://en.wikipedia.org/wiki/Fenwick_tree).
 
-## [Fenwick Tree (Context-Switcing)](./fenwick_context_switching.rs)
+## [Fenwick Tree (Order 1)](./fenwick_context_switching.rs)
 
-Encodes "The Adventures of Sherlock Holmes" using a *context switching* adaptive model based on [fenwick trees](https://en.wikipedia.org/wiki/Fenwick_tree). Achieves very high compression.
+Encodes "The Adventures of Sherlock Holmes" using one adaptive distribution per preceding symbol based on [fenwick trees](https://en.wikipedia.org/wiki/Fenwick_tree).
 
 ## [Choosing predictors](./predictors.rs)
 
