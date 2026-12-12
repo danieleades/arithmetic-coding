@@ -121,3 +121,29 @@ pub trait Model {
     /// no-op by default.
     fn update(&mut self, _symbol: Option<&Self::Symbol>) {}
 }
+
+impl<M: Model + ?Sized> Model for &mut M {
+    type B = M::B;
+    type Symbol = M::Symbol;
+    type ValueError = M::ValueError;
+
+    fn probability(&self, symbol: Option<&M::Symbol>) -> Result<Range<M::B>, M::ValueError> {
+        (**self).probability(symbol)
+    }
+
+    fn symbol(&self, value: M::B) -> Option<M::Symbol> {
+        (**self).symbol(value)
+    }
+
+    fn denominator(&self) -> M::B {
+        (**self).denominator()
+    }
+
+    fn max_denominator(&self) -> M::B {
+        (**self).max_denominator()
+    }
+
+    fn update(&mut self, symbol: Option<&M::Symbol>) {
+        (**self).update(symbol);
+    }
+}

@@ -116,25 +116,7 @@ where
     /// # Panics
     /// Panics if the model violates its denominator or inverse lookup contract.
     pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
-        self.state.initialise()?;
-
-        let denominator = self.model.denominator();
-        assert!(
-            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
-            "denominator must be positive and at most max_denominator"
-        );
-        let value = self.state.value(denominator);
-        let symbol = self.model.symbol(value);
-
-        let p = self
-            .model
-            .probability(symbol.as_ref())
-            .expect("this should not be able to fail. Check the implementation of the model.");
-
-        self.state.scale(p, denominator)?;
-        self.model.update(symbol.as_ref());
-
-        Ok(symbol)
+        self.state.decode_symbol(&mut self.model)
     }
 
     /// Reuse the internal state of the Decoder with a new model.
@@ -180,7 +162,68 @@ where
     }
 }
 
-/// A convenience struct which stores the internal state of an [`Decoder`].
+/// A model bound to a borrowed arithmetic stream.
+///
+/// Dropping the binding releases the stream. It performs no I/O and
+/// does not process an end symbol. Pass `&mut model` to keep adaptive
+/// state when switching to a different model and back.
+#[derive(Debug)]
+pub struct Bound<'a, M: Model, R: BitRead> {
+    state: &'a mut State<M::B, R>,
+    model: M,
+}
+
+impl<B: BitStore, R: BitRead> State<B, R> {
+    /// Use a model for part of this stream, preserving the arithmetic interval.
+    ///
+    /// Both endpoints must switch models at the same symbol boundary.
+    /// A model passed by value is dropped with the binding.
+    ///
+    /// # Panics
+    /// Panics if the maximum denominator is incompatible with the stream
+    /// precision.
+    pub fn with_model<M: Model<B = B>>(&mut self, model: M) -> Bound<'_, M, R> {
+        assert_precision_sufficient::<M>(model.max_denominator(), self.state.precision);
+        Bound { state: self, model }
+    }
+
+    fn decode_symbol<M: Model<B = B>>(&mut self, model: &mut M) -> io::Result<Option<M::Symbol>> {
+        self.initialise()?;
+
+        let denominator = model.denominator();
+        assert!(
+            denominator > B::ZERO && denominator <= model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
+        );
+        let value = self.value(denominator);
+        let symbol = model.symbol(value);
+
+        let p = model
+            .probability(symbol.as_ref())
+            .expect("this should not be able to fail. Check the implementation of the model.");
+
+        self.scale(p, denominator)?;
+        model.update(symbol.as_ref());
+
+        Ok(symbol)
+    }
+}
+
+impl<M: Model, R: BitRead> Bound<'_, M, R> {
+    /// Decode one symbol. Returns `None` at the model’s end symbol.
+    ///
+    /// # Errors
+    /// Returns an I/O error on read failure.
+    /// Discard the stream after an I/O error.
+    ///
+    /// # Panics
+    /// Panics if the model violates its denominator or inverse lookup contract.
+    pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
+        self.state.decode_symbol(&mut self.model)
+    }
+}
+
+/// An arithmetic decoder stream. Use [`Self::with_model`] to switch models.
 #[derive(Debug)]
 pub struct State<B, R>
 where
