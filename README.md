@@ -19,7 +19,7 @@ writer, so you can recover a buffer you gave the encoder by value.
 
 ```rust
 let writer = BitWriter::endian(Vec::new(), BigEndian);
-let mut writer = Encoder::new(model, writer).encode_all(symbols)?;
+let mut writer = Encoder::new(model, writer)?.encode_all(symbols)?;
 writer.byte_align()?;
 let bytes = writer.into_writer();
 ```

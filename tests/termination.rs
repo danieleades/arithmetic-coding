@@ -1,5 +1,5 @@
 //! Exercise finalisation at small precision, where endpoint cases are common.
-use std::{convert::Infallible, ops::Range};
+use std::ops::Range;
 
 use arithmetic_coding::{Decoder, Encoder, fixed_length};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter, BitsWritten};
@@ -14,9 +14,9 @@ struct Alphabet {
 impl fixed_length::Model for Alphabet {
     type B = u32;
     type Symbol = usize;
-    type ValueError = Infallible;
+    type ValueError = !;
 
-    fn probability(&self, &symbol: &usize) -> Result<Range<u32>, Infallible> {
+    fn probability(&self, &symbol: &usize) -> Result<Range<u32>, !> {
         Ok(self.cuts[symbol]..self.cuts[symbol + 1])
     }
 
@@ -36,6 +36,7 @@ impl fixed_length::Model for Alphabet {
 fn decode(model: Alphabet, bytes: &[u8]) -> Vec<usize> {
     let reader = BitReader::endian(bytes, BigEndian);
     Decoder::with_precision(fixed_length::Wrapper::new(model), reader, 6)
+        .unwrap()
         .decode_all()
         .map(Result::unwrap)
         .collect()
@@ -49,7 +50,8 @@ enum Finish {
 }
 
 fn encode_into<W: BitWrite>(model: Alphabet, input: &[usize], finish: Finish, writer: W) -> W {
-    let mut encoder = Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6);
+    let mut encoder =
+        Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6).unwrap();
     if matches!(finish, Finish::ImplicitZeros) {
         for symbol in input {
             encoder.encode(Some(symbol)).unwrap();

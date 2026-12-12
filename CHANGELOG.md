@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** — the workspace now requires Rust 1.100.0. The model error
+  parameter of `Error<E = !>` defaults to the never type.
+
 - **Breaking** — replace `Encoder::flush()` and `encoder::State::flush()`
   with `finish()`. Both `finish()` and `encode_all()` now return the bit
   writer on success. Call `byte_align()` on that writer if needed.

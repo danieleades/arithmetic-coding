@@ -45,7 +45,7 @@ mod integer {
 }
 
 mod symbolic {
-    use std::{convert::Infallible, ops::Range};
+    use std::ops::Range;
 
     #[derive(Debug)]
     pub enum Symbol {
@@ -59,9 +59,9 @@ mod symbolic {
     impl arithmetic_coding::Model for Model {
         type B = u32;
         type Symbol = Symbol;
-        type ValueError = Infallible;
+        type ValueError = !;
 
-        fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Infallible> {
+        fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
                 None => 0..1,
                 Some(&Symbol::A) => 1..2,
@@ -120,10 +120,10 @@ where
 {
     let bitwriter = BitWriter::endian(Vec::default(), BigEndian);
 
-    let mut encoder1 = Encoder::with_precision(model1, bitwriter, PRECISION);
+    let mut encoder1 = Encoder::with_precision(model1, bitwriter, PRECISION).unwrap();
     encode(&mut encoder1, input1);
 
-    let mut encoder2 = encoder1.chain(model2);
+    let mut encoder2 = encoder1.chain(model2).unwrap();
     encode(&mut encoder2, input2);
 
     let mut bitwriter = encoder2.finish().unwrap();
@@ -153,10 +153,10 @@ where
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
 
-    let mut decoder1 = Decoder::with_precision(model1, bitreader, PRECISION);
+    let mut decoder1 = Decoder::with_precision(model1, bitreader, PRECISION).unwrap();
     let output1 = decode(&mut decoder1);
 
-    let mut decoder2 = decoder1.chain(model2);
+    let mut decoder2 = decoder1.chain(model2).unwrap();
     let output2 = decode(&mut decoder2);
 
     (output1, output2)

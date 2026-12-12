@@ -22,7 +22,6 @@ use crate::BitStore;
 /// # Example
 ///
 /// ```
-/// # use std::convert::Infallible;
 /// # use std::ops::Range;
 /// #
 /// # use arithmetic_coding_core::max_length;
@@ -38,9 +37,9 @@ use crate::BitStore;
 /// impl max_length::Model for MyModel {
 ///     type B = u32;
 ///     type Symbol = Symbol;
-///     type ValueError = Infallible;
+///     type ValueError = !;
 ///
-///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Infallible> {
+///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             Some(Symbol::A) => 0..1,
 ///             Some(Symbol::B) => 1..2,

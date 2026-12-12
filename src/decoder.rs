@@ -4,10 +4,7 @@ use std::{io, ops::Range};
 
 use bitstream_io::BitRead;
 
-use crate::{
-    BitStore, Model,
-    common::{self, assert_precision_sufficient},
-};
+use crate::{BitStore, Model, PrecisionError, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
@@ -51,43 +48,22 @@ where
 {
     /// Construct a new [`Decoder`]
     ///
-    /// The 'precision' of the encoder is maximised, based on the number of bits
-    /// needed to represent the [`Model::denominator`]. 'precision' bits is
-    /// equal to [`u32::BITS`] - [`Model::denominator`] bits.
+    /// Choose the highest precision that leaves room for scaling.
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`u32::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
-    pub fn new(model: M, input: R) -> Self {
-        let frequency_bits = model.max_denominator().log2() + 1;
-        let precision = M::B::BITS - frequency_bits;
+    /// # Errors
+    /// Returns an error if the model cannot fit the register.
+    pub fn new(model: M, input: R) -> Result<Self, PrecisionError> {
+        let precision = common::default_precision(model.max_denominator())?;
 
         Self::with_precision(model, input, precision)
     }
 
     /// Construct a new [`Decoder`] with a custom precision
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`BitStore::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
-    pub fn with_precision(model: M, input: R, precision: u32) -> Self {
-        let state = State::new(precision, input);
+    /// # Errors
+    /// Returns an error if the precision or model is incompatible.
+    pub fn with_precision(model: M, input: R, precision: u32) -> Result<Self, PrecisionError> {
+        let state = State::new(precision, input)?;
         Self::with_state(state, model)
     }
 
@@ -95,11 +71,14 @@ where
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// decoders.
-    pub fn with_state(state: State<M::B, R>, model: M) -> Self {
-        #[cfg(debug_assertions)]
-        assert_precision_sufficient::<M>(model.max_denominator(), state.state.precision);
+    ///
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
+    /// stream precision.
+    pub fn with_state(state: State<M::B, R>, model: M) -> Result<Self, PrecisionError> {
+        state.state.check_model(model.max_denominator())?;
 
-        Self { model, state }
+        Ok(Self { model, state })
     }
 
     /// Return an iterator over the decoded symbols.
@@ -116,14 +95,16 @@ where
     /// # Errors
     ///
     /// This method can fail if the underlying [`BitRead`] cannot be read from.
-    #[allow(clippy::missing_panics_doc)]
+    ///
+    /// # Panics
+    /// Panics if the model violates its denominator or inverse lookup contract.
     pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
         self.state.initialise()?;
 
         let denominator = self.model.denominator();
-        debug_assert!(
-            denominator <= self.model.max_denominator(),
-            "denominator is greater than maximum!"
+        assert!(
+            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
         );
         let value = self.state.value(denominator);
         let symbol = self.model.symbol(value);
@@ -143,7 +124,11 @@ where
     ///
     /// Allows for chaining multiple sequences of symbols from a single stream
     /// of bits
-    pub fn chain<X>(self, model: X) -> Decoder<X, R>
+    ///
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
+    /// stream precision.
+    pub fn chain<X>(self, model: X) -> Result<Decoder<X, R>, PrecisionError>
     where
         X: Model<B = M::B>,
     {
@@ -199,16 +184,20 @@ where
 {
     /// Create a new [`State`] from an input stream of bits with a given
     /// precision.
-    pub fn new(precision: u32, input: R) -> Self {
-        let state = common::State::new(precision);
+    ///
+    /// # Errors
+    /// Returns an error unless the precision is at least two and less than the
+    /// register width.
+    pub fn new(precision: u32, input: R) -> Result<Self, PrecisionError> {
+        let state = common::State::new(precision)?;
         let x = B::ZERO;
 
-        Self {
+        Ok(Self {
             state,
             input,
             x,
             uninitialised: true,
-        }
+        })
     }
 
     fn normalise(&mut self) -> io::Result<()> {
