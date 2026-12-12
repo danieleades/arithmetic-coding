@@ -1,4 +1,4 @@
-use std::{fs::File, hint::black_box, io::Read, ops::Range};
+use std::{fs::File, hint::black_box, io::Read, num::NonZeroUsize, ops::Range};
 
 use arithmetic_coding::Model;
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -12,11 +12,11 @@ pub struct StringModel {
 }
 
 impl StringModel {
+    /// # Panics
+    /// Panics if the alphabet and EOF exceed the model budget.
     #[must_use]
-    pub fn new(symbols: usize) -> Self {
-        let fenwick_model = FenwickModel::builder(symbols, 1 << 20)
-            .panic_on_saturation()
-            .build();
+    pub fn new(symbols: NonZeroUsize) -> Self {
+        let fenwick_model = FenwickModel::with_symbols(symbols, 1 << 20).unwrap();
         Self { fenwick_model }
     }
 }
@@ -54,7 +54,7 @@ impl Model for StringModel {
 }
 
 fn round_trip(input: &[u8]) {
-    let model = StringModel::new(256);
+    let model = StringModel::new(NonZeroUsize::new(256).unwrap());
 
     common::round_trip(model, input);
 }

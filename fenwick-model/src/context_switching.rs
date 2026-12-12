@@ -1,9 +1,11 @@
 //! Fenwick tree based context-switching model
 
+use std::num::NonZeroUsize;
+
 use arithmetic_coding_core::Model;
 
 use super::Weights;
-use crate::ValueError;
+use crate::{InvalidCounts, ValueError};
 
 #[derive(Debug, Clone)]
 pub struct FenwickModel {
@@ -13,19 +15,26 @@ pub struct FenwickModel {
 }
 
 impl FenwickModel {
-    #[must_use]
-    pub fn with_symbols(symbols: usize, max_denominator: u64) -> Self {
+    /// Allocate one uniform table per previous symbol and one for EOF.
+    ///
+    /// # Errors
+    /// The limit must accommodate one count per symbol and one for EOF.
+    pub fn with_symbols(size: NonZeroUsize, max_denominator: u64) -> Result<Self, InvalidCounts> {
+        let symbols = crate::validate_size(size, max_denominator)?;
+        if symbols >= isize::MAX as usize / size_of::<Weights>() {
+            return Err(InvalidCounts);
+        }
         let mut contexts = Vec::with_capacity(symbols + 1);
 
         for _ in 0..=symbols {
             contexts.push(Weights::new(symbols));
         }
 
-        Self {
+        Ok(Self {
             contexts,
             current_context: 1,
             max_denominator,
-        }
+        })
     }
 
     fn context(&self) -> &Weights {
@@ -43,7 +52,13 @@ impl Model for FenwickModel {
     type ValueError = ValueError;
 
     fn probability(&self, symbol: Option<&usize>) -> Result<std::ops::Range<u64>, ValueError> {
-        Ok(self.context().range(symbol.copied()))
+        let context = self.context();
+        if let Some(&index) = symbol
+            && index >= context.len()
+        {
+            return Err(ValueError(index));
+        }
+        Ok(context.range(symbol.copied()))
     }
 
     fn denominator(&self) -> u64 {
@@ -59,13 +74,23 @@ impl Model for FenwickModel {
     }
 
     fn update(&mut self, symbol: Option<&usize>) {
-        debug_assert!(
-            self.denominator() < self.max_denominator,
-            "hit max denominator!"
-        );
         if self.denominator() < self.max_denominator {
             self.context_mut().update(symbol.copied(), 1);
         }
         self.current_context = symbol.map(|x| x + 1).unwrap_or_default();
     }
+}
+
+#[test]
+fn saturated_contexts_still_switch() {
+    let size = NonZeroUsize::new(2).unwrap();
+    assert!(FenwickModel::with_symbols(size, 2).is_err());
+    let mut model = FenwickModel::with_symbols(size, 4).unwrap();
+    assert!(model.probability(Some(&2)).is_err());
+    model.update(Some(&0));
+    assert_eq!(model.denominator(), 4);
+    model.update(Some(&1));
+    assert_eq!(model.denominator(), 3);
+    model.update(Some(&0));
+    assert_eq!(model.denominator(), 4);
 }

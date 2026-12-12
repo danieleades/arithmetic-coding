@@ -1,9 +1,22 @@
-//! [`Models`](arithmetic_coding_core::Model) implemented using Fenwick trees
+#![doc = include_str!("../README.md")]
 
 use std::ops::Range;
 
 pub mod context_switching;
 pub mod simple;
+
+/// The initial distribution cannot be represented within its count budget.
+#[derive(Debug, thiserror::Error)]
+#[error("expected nonempty positive counts with room for one EOF count")]
+pub struct InvalidCounts;
+
+fn validate_size(size: std::num::NonZeroUsize, limit: u64) -> Result<usize, InvalidCounts> {
+    let n = size.get();
+    if n as u64 >= limit || n >= isize::MAX as usize / size_of::<u64>() {
+        return Err(InvalidCounts);
+    }
+    Ok(n)
+}
 
 /// A wrapper around a vector of fenwick counts, with one additional weight for
 /// EOF.
