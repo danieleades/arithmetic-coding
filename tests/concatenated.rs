@@ -24,7 +24,7 @@ mod integer {
                 None => Ok(0..1),
                 Some(&1) => Ok(1..2),
                 Some(&2) => Ok(2..3),
-                Some(&3) => Ok(2..4),
+                Some(&3) => Ok(3..4),
                 Some(x) => Err(Error(*x)),
             }
         }
@@ -90,7 +90,7 @@ mod symbolic {
 #[test]
 fn round_trip() {
     let input1 = vec![Symbol::A, Symbol::B, Symbol::C];
-    let input2 = vec![2, 1, 1, 2, 2];
+    let input2 = vec![2, 1, 1, 2, 3];
 
     let buffer = encode2(symbolic::Model, &input1, integer::Model, &input2);
 

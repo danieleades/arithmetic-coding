@@ -23,7 +23,7 @@ mod integer {
                 None => Ok(0..1),
                 Some(&1) => Ok(1..2),
                 Some(&2) => Ok(2..3),
-                Some(&3) => Ok(2..4),
+                Some(&3) => Ok(3..4),
                 Some(x) => Err(Error(*x)),
             }
         }
@@ -47,7 +47,7 @@ mod integer {
 mod symbolic {
     use std::ops::Range;
 
-    #[derive(Debug, PartialEq)]
+    #[derive(Debug, PartialEq, Eq)]
     pub enum Symbol {
         A,
         B,
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use symbolic::Symbol;
 
     let letters = [Symbol::A, Symbol::B, Symbol::C];
-    let numbers = [2, 1, 1, 2, 2];
+    let numbers = [2, 1, 1, 2, 3];
 
     // Each sequence has its own end symbol. Finish the stream only once.
     let writer = BitWriter::endian(Vec::new(), BigEndian);
