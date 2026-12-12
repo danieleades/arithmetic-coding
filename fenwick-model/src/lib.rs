@@ -1,4 +1,4 @@
-//! [`Models`](crate::Model) implemented using Fenwick trees
+//! [`Models`](arithmetic_coding_core::Model) implemented using Fenwick trees
 
 use std::ops::Range;
 
