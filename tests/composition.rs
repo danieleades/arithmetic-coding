@@ -103,7 +103,7 @@ struct Bit;
 impl arithmetic_coding::one_shot::Model for Bit {
     type B = u64;
     type Symbol = bool;
-    type ValueError = std::convert::Infallible;
+    type ValueError = !;
 
     fn probability(&self, &value: &bool) -> Result<std::ops::Range<u64>, Self::ValueError> {
         Ok(if value { 1..2 } else { 0..1 })
