@@ -17,11 +17,11 @@ pub use encoder::Encoder;
 
 /// Errors that can occur during encoding/decoding
 #[derive(Debug, thiserror::Error)]
-pub enum Error<E> {
+pub enum Error<E = std::convert::Infallible> {
     /// Io error when reading/writing bits from a stream
     Io(#[from] std::io::Error),
 
-    /// Incompatible field model.
+    /// Incompatible model or precision.
     Precision(#[from] PrecisionError),
 
     /// Invalid symbol

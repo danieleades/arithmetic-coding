@@ -10,8 +10,13 @@ use crate::{BitStore, Model, PrecisionError, common};
 
 /// An arithmetic decoder
 ///
-/// An arithmetic decoder converts a stream of bytes into a stream of some
-/// output symbol, using a predictive [`Model`].
+/// Converts bits into symbols using a predictive [`Model`].
+///
+/// The decoder reads ahead and treats the end of the reader as an infinite
+/// sequence of zero bits. When using
+/// [`finish_with_implicit_zeros`](crate::Encoder::finish_with_implicit_zeros), limit the
+/// reader to the encoded payload. A truncated stream can also decode
+/// successfully with incorrect symbols.
 #[derive(Debug)]
 pub struct Decoder<M, R>
 where
@@ -176,7 +181,7 @@ impl<B: BitStore, R: BitRead> State<B, R> {
     pub fn decode_one<M: crate::one_shot::Model<B = B>>(
         &mut self,
         model: M,
-    ) -> Result<M::Symbol, crate::Error<std::convert::Infallible>> {
+    ) -> Result<M::Symbol, crate::Error> {
         self.with_model(crate::one_shot::Wrapper::new(model))?
             .decode()?
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData).into())
