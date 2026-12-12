@@ -131,6 +131,8 @@ mod tests {
         assert_eq!(weights.symbol(3), Some(2));
     }
 
+    // This precondition is checked by a debug assertion.
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "'prefix_sum' is out of bounds")]
     fn symbol_out_of_bounds() {
