@@ -15,6 +15,15 @@ pub mod encoder;
 
 pub use decoder::Decoder;
 pub use encoder::Encoder;
+/// Adaptive integer models, available with the `fenwick` feature.
+///
+/// ```
+/// use arithmetic_coding::fenwick::simple::FenwickModel;
+/// let model = FenwickModel::from_counts(&[1, 3], 100)?;
+/// # Ok::<(), arithmetic_coding::fenwick::InvalidCounts>(())
+/// ```
+#[cfg(feature = "fenwick")]
+pub use fenwick_model as fenwick;
 
 /// Errors that can occur during encoding or decoding.
 ///
@@ -58,13 +67,3 @@ pub enum PrecisionError {
         bits: u32,
     },
 }
-
-/// Adaptive integer models, available with the `fenwick` feature.
-///
-/// ```
-/// use arithmetic_coding::fenwick::simple::FenwickModel;
-/// let model = FenwickModel::from_counts(&[1, 3], 100)?;
-/// # Ok::<(), arithmetic_coding::fenwick::InvalidCounts>(())
-/// ```
-#[cfg(feature = "fenwick")]
-pub use fenwick_model as fenwick;
