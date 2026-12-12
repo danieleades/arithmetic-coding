@@ -66,3 +66,10 @@ This crate is heavily inspired by
 - [Data Compression With Arithmetic Coding - *Mark Nelson*, 2014](https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html)
 
 *Was this useful? [Buy me a coffee](https://github.com/sponsors/danieleades/sponsorships?sponsor=danieleades&preview=true&frequency=recurring&amount=5)*
+
+### Optional Fenwick models
+
+Enable the `fenwick` feature to use
+`arithmetic_coding::fenwick::simple::FenwickModel`. The standalone
+`fenwick-model` crate depends on the model traits alone. The default
+arithmetic coder has no runtime dependency on either Fenwick crate.
