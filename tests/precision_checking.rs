@@ -1,7 +1,3 @@
-// these tests check the asserts that are only present in debug configurations
-// so they won't pass in release mode
-#![cfg(debug_assertions)]
-
 use std::{convert::Infallible, io::Cursor, ops::Range};
 
 use arithmetic_coding::{Decoder, Encoder, decoder, encoder};
@@ -129,4 +125,16 @@ fn decoder_chain_panics() {
     );
 
     decoder.chain(one_shot::Wrapper::new(BigModel));
+}
+
+#[test]
+#[should_panic(expected = "invalid precision")]
+fn precision_cannot_shift_out_the_entire_register() {
+    encoder::State::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian));
+}
+
+#[test]
+#[should_panic(expected = "invalid precision")]
+fn precision_must_represent_quarters() {
+    decoder::State::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian));
 }

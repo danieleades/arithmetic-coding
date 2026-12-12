@@ -33,9 +33,9 @@ where
     /// Construct a new [`Encoder`].
     ///
     /// The 'precision' of the encoder is maximised, based on the number of bits
-    /// needed to represent the [`Model::denominator`]. 'precision' bits is
-    /// equal to [`BitStore::BITS`] - [`Model::denominator`] bits. If you need
-    /// to set the precision manually, use [`Encoder::with_precision`].
+    /// needed to represent the [`Model::max_denominator`]. 'precision' bits is
+    /// equal to [`BitStore::BITS`] - [`Model::max_denominator`] bits. If you
+    /// need to set the precision manually, use [`Encoder::with_precision`].
     ///
     /// # Panics
     ///
@@ -44,10 +44,9 @@ where
     ///
     /// - The total available bits is [`BitStore::BITS`]
     /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
+    ///   represent [`Model::max_denominator`]
     ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
+    /// If these constraints cannot be satisfied this method will panic.
     pub fn new(model: M, bitwriter: W) -> Self {
         let frequency_bits = model.max_denominator().log2() + 1;
         let precision = M::B::BITS - frequency_bits;
@@ -63,10 +62,9 @@ where
     ///
     /// - The total available bits is [`BitStore::BITS`]
     /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
+    ///   represent [`Model::max_denominator`]
     ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
+    /// If these constraints cannot be satisfied this method will panic.
     pub fn with_precision(model: M, bitwriter: W, precision: u32) -> Self {
         let state = State::new(precision, bitwriter);
         Self::with_state(state, model)
@@ -76,8 +74,11 @@ where
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// encoders.
+    ///
+    /// # Panics
+    /// Panics if the model's maximum denominator is incompatible with the
+    /// stream precision.
     pub fn with_state(state: State<M::B, W>, model: M) -> Self {
-        #[cfg(debug_assertions)]
         assert_precision_sufficient::<M>(model.max_denominator(), state.state.precision);
         Self { model, state }
     }
@@ -117,9 +118,9 @@ where
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
         let p = self.model.probability(symbol).map_err(Error::ValueError)?;
         let denominator = self.model.denominator();
-        debug_assert!(
-            denominator <= self.model.max_denominator(),
-            "denominator is greater than maximum!"
+        assert!(
+            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
         );
 
         self.state.scale(p, denominator)?;
@@ -151,6 +152,10 @@ where
     ///
     /// Allows for chaining multiple sequences of symbols into a single stream
     /// of bits
+    ///
+    /// # Panics
+    /// Panics if the model's maximum denominator is incompatible with the
+    /// stream precision.
     pub fn chain<X>(self, model: X) -> Encoder<X, W>
     where
         X: Model<B = M::B>,
@@ -181,6 +186,10 @@ where
     ///
     /// Normally this would be done automatically using the [`Encoder::new`]
     /// method.
+    ///
+    /// # Panics
+    /// Panics unless the precision is at least two and less than the register
+    /// width.
     pub fn new(precision: u32, output: W) -> Self {
         let state = common::State::new(precision);
         let pending = 0;
