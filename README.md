@@ -13,19 +13,28 @@ Take a look at the  [API docs](https://docs.rs/arithmetic-coding/) or the [examp
 
 ## Finishing a stream
 
-Use `encode_all` for a complete message. It encodes EOF and calls `flush()`.
+Use `encode_all` for a complete message. It encodes EOF, calls `finish()`
+and returns the bit writer.
+
+```rust
+let writer = BitWriter::endian(Vec::new(), BigEndian);
+let mut writer = Encoder::new(model, writer).encode_all(symbols)?;
+writer.byte_align()?;
+let bytes = writer.into_writer();
+```
+
 If you encode symbols manually, encode EOF with `encoder.encode(None)?`
 before finishing the last model.
 
-- **`flush()`** lets arbitrary bits follow the arithmetic code. It writes
+- **`finish()`** lets arbitrary bits follow the arithmetic code. It writes
   pending bits plus zero to two termination bits. Eight equally likely
   binary decisions from a fresh encoder fit in one byte.
-- **`flush_zero_padded()`** writes at most one bit. Use it only for an
+- **`finish_with_implicit_zeros()`** writes at most one bit. Use it only for an
   isolated payload whose reader ends at the payload boundary. The decoder
   supplies zeros at the end of its input. Following nonzero data could
   silently change the message.
 
-Both methods consume the encoder. Call `bitwriter.byte_align()?` separately
+Both methods consume the encoder and return its bit writer. Call `bitwriter.byte_align()?` separately
 to pad a partial byte with zeros. A deterministic message can occupy zero
 bytes. The decoder reads ahead, so use `chain()` to switch models within a
 single stream or give each independent message its own bounded reader.

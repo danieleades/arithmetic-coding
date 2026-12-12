@@ -16,10 +16,10 @@ fn encode<M>(model: M, input: Vec<M::Symbol>) -> Vec<u8>
 where
     M: Model,
 {
-    let mut bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, &mut bitwriter);
+    let bitwriter = BitWriter::endian(Vec::new(), BigEndian);
+    let encoder = Encoder::new(model, bitwriter);
 
-    encoder.encode_all(input).unwrap();
+    let mut bitwriter = encoder.encode_all(input).unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()

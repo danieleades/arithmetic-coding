@@ -45,21 +45,21 @@ fn decode(model: Alphabet, bytes: &[u8]) -> Vec<usize> {
 enum Finish {
     Ordinary,
     FollowedByOnes,
-    ZeroPadded,
+    ImplicitZeros,
 }
 
 fn encode(model: Alphabet, input: &[usize], finish: Finish) -> Vec<u8> {
-    let mut writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut encoder = Encoder::with_precision(fixed_length::Wrapper::new(model), &mut writer, 6);
-    if matches!(finish, Finish::ZeroPadded) {
+    let writer = BitWriter::endian(Vec::new(), BigEndian);
+    let mut encoder = Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6);
+    let mut writer = if matches!(finish, Finish::ImplicitZeros) {
         for symbol in input {
             encoder.encode(Some(symbol)).unwrap();
         }
         encoder.encode(None).unwrap();
-        encoder.flush_zero_padded().unwrap();
+        encoder.finish_with_implicit_zeros().unwrap()
     } else {
-        encoder.encode_all(input.iter().copied()).unwrap();
-    }
+        encoder.encode_all(input.iter().copied()).unwrap()
+    };
     if matches!(finish, Finish::FollowedByOnes) {
         // Start the suffix at the very next bit, even inside a byte.
         for _ in 0..8 {
@@ -82,7 +82,7 @@ fn binary_payload_ends_at_the_last_data_bit() {
             .map(|i| usize::from((byte >> i) & 1))
             .collect::<Vec<_>>();
         assert_eq!(encode(model, &symbols, Finish::Ordinary), [byte]);
-        assert_eq!(encode(model, &symbols, Finish::ZeroPadded), [byte]);
+        assert_eq!(encode(model, &symbols, Finish::ImplicitZeros), [byte]);
         // Legacy flush appended 01 followed by six padding bits.
         assert_eq!(decode(model, &[byte, 0x40]), symbols);
     }
@@ -95,7 +95,7 @@ fn a_whole_half_needs_only_one_termination_bit() {
         length: 1,
     };
     // Each outer third emits one data bit. Appending ones immediately
-    // after flush exposes the exact boundary, even within a byte.
+    // after finishing exposes the exact boundary, even within a byte.
     assert_eq!(
         encode(model, &[0], Finish::FollowedByOnes),
         [0b0011_1111, 0b1100_0000]
@@ -128,7 +128,7 @@ fn deferred_bits_still_matter_after_returning_to_full_width() {
     let ordinary = encode(model, &input, Finish::Ordinary);
     assert_eq!(ordinary.len(), 33);
     assert_eq!(decode(model, &ordinary), input);
-    let compact = encode(model, &input, Finish::ZeroPadded);
+    let compact = encode(model, &input, Finish::ImplicitZeros);
     assert_eq!(compact, [0x80]);
     assert_eq!(decode(model, &compact), input);
     assert_ne!(decode(model, &[0x80, 0xff]), input);
@@ -145,7 +145,7 @@ fn every_short_ternary_message_round_trips() {
                 digit
             });
             let ordinary = encode(model, &input, Finish::Ordinary);
-            let compact = encode(model, &input, Finish::ZeroPadded);
+            let compact = encode(model, &input, Finish::ImplicitZeros);
             assert!(compact.len() <= ordinary.len());
             assert_eq!(decode(model, &ordinary), input);
             assert_eq!(decode(model, &compact), input);
