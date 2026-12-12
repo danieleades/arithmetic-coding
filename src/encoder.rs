@@ -204,6 +204,27 @@ impl<B: BitStore, W: BitWrite> State<B, W> {
         Ok(Bound { state: self, model })
     }
 
+    /// Encode a field with no end symbol.
+    ///
+    /// # Errors
+    /// Returns an invalid field or write error.
+    /// Incompatible precision is rejected before processing the field.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "match decode_one and support temporary models"
+    )]
+    pub fn encode_one<M: crate::one_shot::Model<B = B>>(
+        &mut self,
+        model: M,
+        value: &M::Symbol,
+    ) -> Result<(), Error<M::ValueError>> {
+        let max = model.max_denominator();
+        self.state.check_model(max)?;
+        let range = model.probability(value).map_err(Error::ValueError)?;
+        self.scale(range, max)?;
+        Ok(())
+    }
+
     fn encode_symbol<M: Model<B = B>>(
         &mut self,
         model: &mut M,
@@ -234,6 +255,26 @@ impl<M: Model, W: BitWrite> Bound<'_, M, W> {
     /// Panics if the model violates its denominator or inverse lookup contract.
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
         self.state.encode_symbol(&mut self.model, symbol)
+    }
+
+    /// Encode a sequence and its end symbol, leaving the stream open.
+    ///
+    /// Accepts owned or borrowed symbols. Use `&mut model` when binding
+    /// to keep the model's final state.
+    ///
+    /// # Errors
+    /// Returns the first model or I/O error. Earlier symbols remain encoded.
+    /// Discard the stream after an I/O error.
+    pub fn encode_sequence<I>(mut self, symbols: I) -> Result<(), Error<M::ValueError>>
+    where
+        I: IntoIterator,
+        I::Item: std::borrow::Borrow<M::Symbol>,
+    {
+        use std::borrow::Borrow;
+        for symbol in symbols {
+            self.encode(Some(symbol.borrow()))?;
+        }
+        self.encode(None)
     }
 }
 
