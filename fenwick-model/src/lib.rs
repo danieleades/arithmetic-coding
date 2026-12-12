@@ -1,4 +1,4 @@
-//! [`Models`](arithmetic_coding_core::Model) implemented using Fenwick trees
+#![doc = include_str!("../README.md")]
 
 use std::ops::Range;
 
