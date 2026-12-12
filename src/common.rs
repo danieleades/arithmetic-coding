@@ -16,6 +16,7 @@ where
     B: BitStore,
 {
     pub fn new(precision: u32) -> Self {
+        assert!((2..B::BITS).contains(&precision), "invalid precision");
         let low = B::ZERO;
         let high = (B::ONE << precision) - B::ONE;
 

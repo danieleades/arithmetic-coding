@@ -47,20 +47,19 @@ where
     /// Construct a new [`Decoder`]
     ///
     /// The 'precision' of the encoder is maximised, based on the number of bits
-    /// needed to represent the [`Model::denominator`]. 'precision' bits is
-    /// equal to [`u32::BITS`] - [`Model::denominator`] bits.
+    /// needed to represent the [`Model::max_denominator`]. 'precision' bits is
+    /// equal to [`BitStore::BITS`] - [`Model::max_denominator`] bits.
     ///
     /// # Panics
     ///
     /// The calculation of the number of bits used for 'precision' is subject to
     /// the following constraints:
     ///
-    /// - The total available bits is [`u32::BITS`]
+    /// - The total available bits is [`BitStore::BITS`]
     /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
+    ///   represent [`Model::max_denominator`]
     ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
+    /// If these constraints cannot be satisfied this method will panic.
     pub fn new(model: M, input: R) -> Self {
         let frequency_bits = model.max_denominator().log2() + 1;
         let precision = M::B::BITS - frequency_bits;
@@ -77,10 +76,9 @@ where
     ///
     /// - The total available bits is [`BitStore::BITS`]
     /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
+    ///   represent [`Model::max_denominator`]
     ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
+    /// If these constraints cannot be satisfied this method will panic.
     pub fn with_precision(model: M, input: R, precision: u32) -> Self {
         let state = State::new(precision, input);
         Self::with_state(state, model)
@@ -90,8 +88,11 @@ where
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// decoders.
+    ///
+    /// # Panics
+    /// Panics if the model's maximum denominator is incompatible with the
+    /// stream precision.
     pub fn with_state(state: State<M::B, R>, model: M) -> Self {
-        #[cfg(debug_assertions)]
         assert_precision_sufficient::<M>(model.max_denominator(), state.state.precision);
 
         Self { model, state }
@@ -111,14 +112,16 @@ where
     /// # Errors
     ///
     /// This method can fail if the underlying [`BitRead`] cannot be read from.
-    #[allow(clippy::missing_panics_doc)]
+    ///
+    /// # Panics
+    /// Panics if the model violates its denominator or inverse lookup contract.
     pub fn decode(&mut self) -> io::Result<Option<M::Symbol>> {
         self.state.initialise()?;
 
         let denominator = self.model.denominator();
-        debug_assert!(
-            denominator <= self.model.max_denominator(),
-            "denominator is greater than maximum!"
+        assert!(
+            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
         );
         let value = self.state.value(denominator);
         let symbol = self.model.symbol(value);
@@ -138,6 +141,10 @@ where
     ///
     /// Allows for chaining multiple sequences of symbols from a single stream
     /// of bits
+    ///
+    /// # Panics
+    /// Panics if the model's maximum denominator is incompatible with the
+    /// stream precision.
     pub fn chain<X>(self, model: X) -> Decoder<X, R>
     where
         X: Model<B = M::B>,
@@ -194,6 +201,10 @@ where
 {
     /// Create a new [`State`] from an input stream of bits with a given
     /// precision.
+    ///
+    /// # Panics
+    /// Panics unless the precision is at least two and less than the register
+    /// width.
     pub fn new(precision: u32, input: R) -> Self {
         let state = common::State::new(precision);
         let x = B::ZERO;
