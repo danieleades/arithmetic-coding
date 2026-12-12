@@ -52,12 +52,13 @@ impl Model for FenwickModel {
     type ValueError = ValueError;
 
     fn probability(&self, symbol: Option<&usize>) -> Result<std::ops::Range<u64>, ValueError> {
-        if let Some(&index) = symbol {
-            if index >= self.context().len() {
-                return Err(ValueError(index));
-            }
+        let context = self.context();
+        if let Some(&index) = symbol
+            && index >= context.len()
+        {
+            return Err(ValueError(index));
         }
-        Ok(self.context().range(symbol.copied()))
+        Ok(context.range(symbol.copied()))
     }
 
     fn denominator(&self) -> u64 {
