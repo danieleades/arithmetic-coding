@@ -123,7 +123,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error if the model rejects the symbol or a write fails.
+    /// Returns an error if the model rejects the symbol, a write fails,
+    /// or more than `u32::MAX` bits would be pending at once. Discard
+    /// the stream after an I/O error, including a counter overflow.
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
         let p = self.model.probability(symbol).map_err(Error::ValueError)?;
         let denominator = self.model.denominator();
@@ -252,7 +254,10 @@ where
         while self.state.low >= self.state.quarter()
             && self.state.high < (self.state.three_quarter())
         {
-            self.pending += 1;
+            self.pending = self
+                .pending
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many deferred arithmetic bits"))?;
             self.state.low = (self.state.low - self.state.quarter()) << 1;
             self.state.high = ((self.state.high - self.state.quarter()) << 1) + B::ONE;
         }
@@ -318,6 +323,18 @@ mod tests {
     use bitstream_io::{BigEndian, BitWrite, BitWriter};
 
     use super::State;
+
+    #[test]
+    fn deferred_counter_cannot_wrap() {
+        let mut state = State::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian));
+        state.pending = u32::MAX - 1;
+        // The middle half rescales to full width and defers exactly one bit.
+        state.scale(1..3, 4).unwrap();
+        assert_eq!(state.pending, u32::MAX);
+        let err = state.scale(1..3, 4).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Other);
+        assert_eq!(state.pending, u32::MAX);
+    }
 
     // Mark the end before byte alignment so we can measure even empty codes.
     fn suffix(mut writer: BitWriter<Vec<u8>, BigEndian>) -> (u32, u32) {
