@@ -106,6 +106,10 @@ where
 
     /// Encode a symbol into the provided output.
     ///
+    /// # Panics
+    /// Panics if the model returns a zero denominator or exceeds its declared
+    /// maximum.
+    ///
     /// When you finish encoding symbols, you must manually encode an EOF symbol
     /// by calling [`Encoder::encode`] with `None`.
     ///
