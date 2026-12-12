@@ -151,7 +151,7 @@ where
     }
 }
 
-/// The iterator returned by the [`Model::decode_all`] method
+/// The iterator returned by the [`Decoder::decode_all`] method
 #[allow(missing_debug_implementations)]
 pub struct DecodeIter<'a, M, R>
 where

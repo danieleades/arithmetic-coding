@@ -76,34 +76,24 @@ pub trait Model {
     /// Given a symbol, return an interval representing the probability of that
     /// symbol occurring.
     ///
-    /// This is given as a range, over the denominator given by
-    /// [`Model::denominator`]. This range should in general include `EOF`,
-    /// which is denoted by `None`.
+    /// The interval lies within `0..max_denominator()`. For a fair coin,
+    /// heads could occupy `0..1` and tails `1..2`. The wrapper knows to stop
+    /// after one symbol, so no interval is reserved for EOF.
     ///
-    /// For example, from the set {heads, tails}, the interval representing
-    /// heads could be `0..1`, and tails would be `1..2`, and `EOF` could be
-    /// `2..3` (with a denominator of `3`).
-    ///
-    /// This is the inverse of the [`Model::symbol`] method
+    /// This is the inverse of [`Model::symbol`].
     ///
     /// # Errors
     ///
     /// This returns a custom error if the given symbol is not valid
     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError>;
 
-    /// The maximum denominator used for probability ranges. See
-    /// [`Model::probability`].
+    /// The fixed denominator used by [`Model::probability`].
     ///
-    /// This value is used to calculate an appropriate precision for the
-    /// encoding, therefore this value must not change, and
-    /// [`Model::denominator`] must never exceed it.
+    /// The coder chooses its precision from this value.
     fn max_denominator(&self) -> Self::B;
 
-    /// Given a value, return the symbol whose probability range it falls in.
-    ///
-    /// `None` indicates `EOF`
-    ///
-    /// This is the inverse of the [`Model::probability`] method
+    /// Return the symbol whose [`Model::probability`] interval contains
+    /// `value`.
     fn symbol(&self, value: Self::B) -> Self::Symbol;
 }
 

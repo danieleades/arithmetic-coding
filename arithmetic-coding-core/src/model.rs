@@ -93,10 +93,9 @@ pub trait Model {
     /// By default this method simply returns the [`Model::max_denominator`],
     /// which is suitable for non-adaptive models.
     ///
-    /// In adaptive models this value may change, however it should never exceed
-    /// [`Model::max_denominator`], or it becomes possible for the
-    /// [`Encoder`](crate::Encoder) and [`Decoder`](crate::Decoder) to panic due
-    /// to overflow or underflow.
+    /// Adaptive models may change this value. It must remain at or below
+    /// [`Model::max_denominator`] to prevent overflow or underflow during
+    /// encoding and decoding.
     fn denominator(&self) -> Self::B {
         self.max_denominator()
     }
