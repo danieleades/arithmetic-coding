@@ -46,7 +46,7 @@ impl Model for Counts {
 #[test]
 fn borrowed_model_resumes_with_exactly_the_same_history() {
     let mut writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut stream = encoder::State::new(12, &mut writer).unwrap();
+    let mut stream = encoder::Stream::new(12, &mut writer).unwrap();
     let mut a = model();
     assert!(stream.with_model(&mut a).unwrap().encode(Some(&3)).is_err());
     assert_eq!(a.denominator(), 4);
@@ -57,7 +57,7 @@ fn borrowed_model_resumes_with_exactly_the_same_history() {
         .encode(Some(&1))
         .unwrap();
     assert_eq!(a.denominator(), 5);
-    Encoder::with_state(stream, &mut a)
+    Encoder::with_stream(stream, &mut a)
         .unwrap()
         .encode_all([0, 2])
         .unwrap();
@@ -66,7 +66,7 @@ fn borrowed_model_resumes_with_exactly_the_same_history() {
     let bytes = writer.into_writer();
 
     let mut stream =
-        decoder::State::new(12, BitReader::endian(bytes.as_slice(), BigEndian)).unwrap();
+        decoder::Stream::new(12, BitReader::endian(bytes.as_slice(), BigEndian)).unwrap();
     let mut a = model();
     assert_eq!(
         stream.with_model(&mut a).unwrap().decode().unwrap(),
@@ -77,7 +77,7 @@ fn borrowed_model_resumes_with_exactly_the_same_history() {
         Some(1)
     );
     assert_eq!(a.denominator(), 5);
-    let rest = Decoder::with_state(stream, &mut a)
+    let rest = Decoder::with_stream(stream, &mut a)
         .unwrap()
         .decode_all()
         .collect::<std::io::Result<Vec<_>>>()
@@ -88,7 +88,7 @@ fn borrowed_model_resumes_with_exactly_the_same_history() {
 
 #[test]
 fn rebind_checks_the_next_model() {
-    let mut state = encoder::State::new(7, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+    let mut state = encoder::Stream::new(7, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
     state
         .with_model(Counts {
             limit: 8,
@@ -121,7 +121,7 @@ impl arithmetic_coding::one_shot::Model for Bit {
 #[test]
 fn fields_and_sequences_share_one_stream() {
     let mut writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut s = encoder::State::new(12, &mut writer).unwrap();
+    let mut s = encoder::Stream::new(12, &mut writer).unwrap();
     s.encode_one(Bit, &true).unwrap();
     s.with_model(model())
         .unwrap()
@@ -137,13 +137,13 @@ fn fields_and_sequences_share_one_stream() {
         .encode_sequence(input.iter())
         .unwrap();
     s.encode_one(Bit, &false).unwrap();
-    Encoder::with_state(s, model())
+    Encoder::with_stream(s, model())
         .unwrap()
         .encode_all([])
         .unwrap();
     writer.byte_align().unwrap();
     let data = writer.into_writer();
-    let mut d = decoder::State::new(12, BitReader::endian(data.as_slice(), BigEndian)).unwrap();
+    let mut d = decoder::Stream::new(12, BitReader::endian(data.as_slice(), BigEndian)).unwrap();
     assert!(d.decode_one(Bit).unwrap());
     let mut empty = d.with_model(model()).unwrap().decode_sequence();
     assert!(empty.next().is_none());
@@ -181,7 +181,7 @@ fn read_failure_ends_the_iterator_without_updating_the_model() {
             Err(std::io::Error::other("failed"))
         }
     }
-    let mut d = decoder::State::new(12, BitReader::endian(Failed, BigEndian)).unwrap();
+    let mut d = decoder::Stream::new(12, BitReader::endian(Failed, BigEndian)).unwrap();
     let mut m = model();
     let mut seq = d.with_model(&mut m).unwrap().decode_sequence();
     assert!(seq.next().unwrap().is_err());
@@ -193,13 +193,13 @@ fn read_failure_ends_the_iterator_without_updating_the_model() {
 #[test]
 fn incompatible_field_fails_before_io() {
     use arithmetic_coding::{Error, PrecisionError};
-    let mut s = encoder::State::new(3, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+    let mut s = encoder::Stream::new(3, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
     assert!(matches!(
         s.encode_one(Bit, &false),
         Err(Error::Precision(PrecisionError::IncompatibleModel { .. }))
     ));
     let mut input = &[0xff][..];
-    let mut d = decoder::State::new(3, BitReader::endian(&mut input, BigEndian)).unwrap();
+    let mut d = decoder::Stream::new(3, BitReader::endian(&mut input, BigEndian)).unwrap();
     assert!(matches!(
         d.decode_one(Bit),
         Err(Error::Precision(PrecisionError::IncompatibleModel { .. }))

@@ -19,7 +19,7 @@ where
     W: BitWrite,
 {
     model: M,
-    state: State<M::B, W>,
+    state: Stream<M::B, W>,
 }
 
 impl<M, W> Encoder<M, W>
@@ -43,11 +43,11 @@ where
     /// # Errors
     /// Returns an error if the precision or model is incompatible.
     pub fn with_precision(model: M, bitwriter: W, precision: u32) -> Result<Self, PrecisionError> {
-        let state = State::new(precision, bitwriter)?;
-        Self::with_state(state, model)
+        let state = Stream::new(precision, bitwriter)?;
+        Self::with_stream(state, model)
     }
 
-    /// Create an encoder from an existing [`State`].
+    /// Create an encoder from an existing [`Stream`].
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// encoders.
@@ -55,7 +55,7 @@ where
     /// # Errors
     /// Returns an error if the model is incompatible with the
     /// stream precision.
-    pub fn with_state(state: State<M::B, W>, model: M) -> Result<Self, PrecisionError> {
+    pub fn with_stream(state: Stream<M::B, W>, model: M) -> Result<Self, PrecisionError> {
         state.state.check_model(model.max_denominator())?;
         Ok(Self { model, state })
     }
@@ -156,7 +156,7 @@ where
     }
 
     /// Return the internal model and state of the encoder.
-    pub fn into_inner(self) -> (M, State<M::B, W>) {
+    pub fn into_inner(self) -> (M, Stream<M::B, W>) {
         (self.model, self.state)
     }
 
@@ -172,7 +172,7 @@ where
     where
         X: Model<B = M::B>,
     {
-        Encoder::with_state(self.state, model)
+        Encoder::with_stream(self.state, model)
     }
 }
 
@@ -183,11 +183,11 @@ where
 /// state when switching to a different model and back.
 #[derive(Debug)]
 pub struct Bound<'a, M: Model, W: BitWrite> {
-    state: &'a mut State<M::B, W>,
+    state: &'a mut Stream<M::B, W>,
     model: M,
 }
 
-impl<B: BitStore, W: BitWrite> State<B, W> {
+impl<B: BitStore, W: BitWrite> Stream<B, W> {
     /// Use a model for part of this stream, preserving the arithmetic interval.
     ///
     /// Both endpoints must switch models at the same symbol boundary.
@@ -280,23 +280,22 @@ impl<M: Model, W: BitWrite> Bound<'_, M, W> {
 
 /// An arithmetic encoder stream. Use [`Self::with_model`] to switch models.
 #[derive(Debug)]
-pub struct State<B, W>
+pub struct Stream<B, W>
 where
     B: BitStore,
     W: BitWrite,
 {
-    #[allow(clippy::struct_field_names)]
     state: common::State<B>,
     pending: u32,
     output: W,
 }
 
-impl<B, W> State<B, W>
+impl<B, W> Stream<B, W>
 where
     B: BitStore,
     W: BitWrite,
 {
-    /// Manually construct a [`State`].
+    /// Manually construct a [`Stream`].
     ///
     /// Normally this would be done automatically using the [`Encoder::new`]
     /// method.
@@ -404,11 +403,11 @@ where
 mod tests {
     use bitstream_io::{BigEndian, BitWrite, BitWriter};
 
-    use super::State;
+    use super::Stream;
 
     #[test]
     fn deferred_counter_cannot_wrap() {
-        let mut state = State::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+        let mut state = Stream::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
         state.pending = u32::MAX - 1;
         // The middle half rescales to full width and defers exactly one bit.
         state.scale(1..3, 4).unwrap();
@@ -439,7 +438,7 @@ mod tests {
                 for pending in 0..=5 {
                     let state = || {
                         let mut s =
-                            State::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+                            Stream::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
                         s.state.low = low;
                         s.state.high = high;
                         s.pending = pending;

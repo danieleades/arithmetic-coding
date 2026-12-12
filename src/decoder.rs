@@ -24,7 +24,7 @@ where
     R: BitRead,
 {
     model: M,
-    state: State<M::B, R>,
+    state: Stream<M::B, R>,
 }
 
 trait BitReadExt {
@@ -63,11 +63,11 @@ where
     /// # Errors
     /// Returns an error if the precision or model is incompatible.
     pub fn with_precision(model: M, input: R, precision: u32) -> Result<Self, PrecisionError> {
-        let state = State::new(precision, input)?;
-        Self::with_state(state, model)
+        let state = Stream::new(precision, input)?;
+        Self::with_stream(state, model)
     }
 
-    /// Create a decoder from an existing [`State`] and [`Model`].
+    /// Create a decoder from an existing [`Stream`] and [`Model`].
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// decoders.
@@ -75,7 +75,7 @@ where
     /// # Errors
     /// Returns an error if the model is incompatible with the
     /// stream precision.
-    pub fn with_state(state: State<M::B, R>, model: M) -> Result<Self, PrecisionError> {
+    pub fn with_stream(state: Stream<M::B, R>, model: M) -> Result<Self, PrecisionError> {
         state.state.check_model(model.max_denominator())?;
 
         Ok(Self { model, state })
@@ -114,11 +114,11 @@ where
     where
         X: Model<B = M::B>,
     {
-        Decoder::with_state(self.state, model)
+        Decoder::with_stream(self.state, model)
     }
 
     /// Return the internal model and state of the decoder.
-    pub fn into_inner(self) -> (M, State<M::B, R>) {
+    pub fn into_inner(self) -> (M, Stream<M::B, R>) {
         (self.model, self.state)
     }
 }
@@ -152,11 +152,11 @@ where
 /// state when switching to a different model and back.
 #[derive(Debug)]
 pub struct Bound<'a, M: Model, R: BitRead> {
-    state: &'a mut State<M::B, R>,
+    state: &'a mut Stream<M::B, R>,
     model: M,
 }
 
-impl<B: BitStore, R: BitRead> State<B, R> {
+impl<B: BitStore, R: BitRead> Stream<B, R> {
     /// Use a model for part of this stream, preserving the arithmetic interval.
     ///
     /// Both endpoints must switch models at the same symbol boundary.
@@ -246,24 +246,23 @@ impl<M: Model, R: BitRead> Bound<'_, M, R> {
 
 /// An arithmetic decoder stream. Use [`Self::with_model`] to switch models.
 #[derive(Debug)]
-pub struct State<B, R>
+pub struct Stream<B, R>
 where
     B: BitStore,
     R: BitRead,
 {
-    #[allow(clippy::struct_field_names)]
     state: common::State<B>,
     input: R,
     x: B,
     uninitialised: bool,
 }
 
-impl<B, R> State<B, R>
+impl<B, R> Stream<B, R>
 where
     B: BitStore,
     R: BitRead,
 {
-    /// Create a new [`State`] from an input stream of bits with a given
+    /// Create a new [`Stream`] from an input stream of bits with a given
     /// precision.
     ///
     /// # Errors
