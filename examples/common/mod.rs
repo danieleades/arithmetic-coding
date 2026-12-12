@@ -28,7 +28,10 @@ where
     // Give the encoder the writer by value. encode_all returns it so we can
     // pad the last byte and retrieve the buffer.
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut bitwriter = Encoder::new(model, writer).encode_all(input).unwrap();
+    let mut bitwriter = Encoder::new(model, writer)
+        .unwrap()
+        .encode_all(input)
+        .unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()
@@ -39,7 +42,7 @@ where
     M: Model,
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
-    let mut decoder = Decoder::new(model, bitreader);
+    let mut decoder = Decoder::new(model, bitreader).unwrap();
     decoder.decode_all().map(Result::unwrap).collect()
 }
 

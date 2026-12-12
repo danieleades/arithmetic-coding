@@ -4,10 +4,7 @@ use std::{io, ops::Range};
 
 use bitstream_io::BitWrite;
 
-use crate::{
-    BitStore, Error, Model,
-    common::{self, assert_precision_sufficient},
-};
+use crate::{BitStore, Error, Model, PrecisionError, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
@@ -32,43 +29,21 @@ where
 {
     /// Construct a new [`Encoder`].
     ///
-    /// The 'precision' of the encoder is maximised, based on the number of bits
-    /// needed to represent the [`Model::denominator`]. 'precision' bits is
-    /// equal to [`BitStore::BITS`] - [`Model::denominator`] bits. If you need
-    /// to set the precision manually, use [`Encoder::with_precision`].
+    /// Choose the highest precision that leaves room for scaling.
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`BitStore::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
-    pub fn new(model: M, bitwriter: W) -> Self {
-        let frequency_bits = model.max_denominator().log2() + 1;
-        let precision = M::B::BITS - frequency_bits;
+    /// # Errors
+    /// Returns an error if the model cannot fit the register.
+    pub fn new(model: M, bitwriter: W) -> Result<Self, PrecisionError> {
+        let precision = common::default_precision(model.max_denominator())?;
         Self::with_precision(model, bitwriter, precision)
     }
 
     /// Construct a new [`Encoder`] with a custom precision.
     ///
-    /// # Panics
-    ///
-    /// The calculation of the number of bits used for 'precision' is subject to
-    /// the following constraints:
-    ///
-    /// - The total available bits is [`BitStore::BITS`]
-    /// - The precision must use at least 2 more bits than that needed to
-    ///   represent [`Model::denominator`]
-    ///
-    /// If these constraints cannot be satisfied this method will panic in debug
-    /// builds
-    pub fn with_precision(model: M, bitwriter: W, precision: u32) -> Self {
-        let state = State::new(precision, bitwriter);
+    /// # Errors
+    /// Returns an error if the precision or model is incompatible.
+    pub fn with_precision(model: M, bitwriter: W, precision: u32) -> Result<Self, PrecisionError> {
+        let state = State::new(precision, bitwriter)?;
         Self::with_state(state, model)
     }
 
@@ -76,10 +51,13 @@ where
     ///
     /// This is useful for manually chaining a shared buffer through multiple
     /// encoders.
-    pub fn with_state(state: State<M::B, W>, model: M) -> Self {
-        #[cfg(debug_assertions)]
-        assert_precision_sufficient::<M>(model.max_denominator(), state.state.precision);
-        Self { model, state }
+    ///
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
+    /// stream precision.
+    pub fn with_state(state: State<M::B, W>, model: M) -> Result<Self, PrecisionError> {
+        state.state.check_model(model.max_denominator())?;
+        Ok(Self { model, state })
     }
 
     /// Encode the symbols and EOF, finish the stream and return the bit writer.
@@ -93,7 +71,7 @@ where
     /// # use bitstream_io::{BigEndian, BitWrite, BitWriter};
     /// # fn compress<M: Model>(model: M, symbols: Vec<M::Symbol>) -> Result<Vec<u8>, Error<M::ValueError>> {
     /// let writer = BitWriter::endian(Vec::new(), BigEndian);
-    /// let mut writer = Encoder::new(model, writer).encode_all(symbols)?;
+    /// let mut writer = Encoder::new(model, writer)?.encode_all(symbols)?;
     /// writer.byte_align()?;
     /// Ok(writer.into_writer())
     /// # }
@@ -115,6 +93,10 @@ where
 
     /// Encode a symbol into the provided output.
     ///
+    /// # Panics
+    /// Panics if the model returns a zero denominator or exceeds its declared
+    /// maximum.
+    ///
     /// When you finish encoding symbols, you must manually encode an EOF symbol
     /// by calling [`Encoder::encode`] with `None`.
     ///
@@ -129,9 +111,9 @@ where
     pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
         let p = self.model.probability(symbol).map_err(Error::ValueError)?;
         let denominator = self.model.denominator();
-        debug_assert!(
-            denominator <= self.model.max_denominator(),
-            "denominator is greater than maximum!"
+        assert!(
+            denominator > M::B::ZERO && denominator <= self.model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
         );
 
         self.state.scale(p, denominator)?;
@@ -192,7 +174,11 @@ where
     ///
     /// Allows for chaining multiple sequences of symbols into a single stream
     /// of bits
-    pub fn chain<X>(self, model: X) -> Encoder<X, W>
+    ///
+    /// # Errors
+    /// Returns an error if the model is incompatible with the
+    /// stream precision.
+    pub fn chain<X>(self, model: X) -> Result<Encoder<X, W>, PrecisionError>
     where
         X: Model<B = M::B>,
     {
@@ -222,15 +208,19 @@ where
     ///
     /// Normally this would be done automatically using the [`Encoder::new`]
     /// method.
-    pub fn new(precision: u32, output: W) -> Self {
-        let state = common::State::new(precision);
+    ///
+    /// # Errors
+    /// Returns an error unless the precision is at least two and less than the
+    /// register width.
+    pub fn new(precision: u32, output: W) -> Result<Self, PrecisionError> {
+        let state = common::State::new(precision)?;
         let pending = 0;
 
-        Self {
+        Ok(Self {
             state,
             pending,
             output,
-        }
+        })
     }
 
     fn scale(&mut self, p: Range<B>, denominator: B) -> io::Result<()> {
@@ -326,7 +316,7 @@ mod tests {
 
     #[test]
     fn deferred_counter_cannot_wrap() {
-        let mut state = State::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian));
+        let mut state = State::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
         state.pending = u32::MAX - 1;
         // The middle half rescales to full width and defers exactly one bit.
         state.scale(1..3, 4).unwrap();
@@ -356,7 +346,8 @@ mod tests {
                 }
                 for pending in 0..=5 {
                     let state = || {
-                        let mut s = State::new(6, BitWriter::endian(Vec::new(), BigEndian));
+                        let mut s =
+                            State::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
                         s.state.low = low;
                         s.state.high = high;
                         s.pending = pending;

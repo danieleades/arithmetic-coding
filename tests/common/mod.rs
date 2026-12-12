@@ -17,7 +17,7 @@ where
     M: Model,
 {
     let bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, bitwriter);
+    let encoder = Encoder::new(model, bitwriter).unwrap();
 
     let mut bitwriter = encoder.encode_all(input).unwrap();
     bitwriter.byte_align().unwrap();
@@ -30,7 +30,7 @@ where
     M: Model,
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
-    let mut decoder = Decoder::new(model, bitreader);
+    let mut decoder = Decoder::new(model, bitreader).unwrap();
 
     decoder.decode_all().map(Result::unwrap).collect()
 }

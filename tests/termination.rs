@@ -36,6 +36,7 @@ impl fixed_length::Model for Alphabet {
 fn decode(model: Alphabet, bytes: &[u8]) -> Vec<usize> {
     let reader = BitReader::endian(bytes, BigEndian);
     Decoder::with_precision(fixed_length::Wrapper::new(model), reader, 6)
+        .unwrap()
         .decode_all()
         .map(Result::unwrap)
         .collect()
@@ -49,7 +50,8 @@ enum Finish {
 }
 
 fn encode_into<W: BitWrite>(model: Alphabet, input: &[usize], finish: Finish, writer: W) -> W {
-    let mut encoder = Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6);
+    let mut encoder =
+        Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6).unwrap();
     if matches!(finish, Finish::ImplicitZeros) {
         for symbol in input {
             encoder.encode(Some(symbol)).unwrap();
