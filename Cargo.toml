@@ -40,7 +40,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 fenwick-model = { path = "./fenwick-model" }
-criterion = "0.7.0"
+criterion = "0.8.2"
 test-case = "3.0.0"
 
 [[bench]]
