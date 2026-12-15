@@ -39,6 +39,16 @@ jobs:
         with:
           args: --all --all-features --all-targets
 
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo doc --no-deps --all-features --workspace
+
   cargo-deny:
     runs-on: ubuntu-latest
     steps:
@@ -54,7 +64,7 @@ jobs:
 
   # Automatically merge if it's a Dependabot PR that passes the build
   dependabot:
-    needs: [test, fmt, clippy, cargo-deny, msrv]
+    needs: [test, fmt, clippy, docs, cargo-deny, msrv]
     permissions:
       contents: write
       pull-requests: write

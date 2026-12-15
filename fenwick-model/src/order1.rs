@@ -80,7 +80,7 @@ impl Model for Order1 {
         if self.denominator() < self.max_denominator {
             self.context_mut().update(symbol.copied(), 1);
         }
-        self.current_context = symbol.map(|x| x + 1).unwrap_or_default();
+        self.current_context = symbol.map_or_default(|x| x + 1);
     }
 }
 

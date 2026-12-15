@@ -13,7 +13,7 @@ pub use order1::Order1;
 #[error("expected nonempty positive counts with room for one EOF count")]
 pub struct InvalidCounts;
 
-fn validate_size(size: std::num::NonZeroUsize, limit: u64) -> Result<usize, InvalidCounts> {
+const fn validate_size(size: std::num::NonZeroUsize, limit: u64) -> Result<usize, InvalidCounts> {
     let n = size.get();
     if n as u64 >= limit || n >= isize::MAX as usize / size_of::<u64>() {
         return Err(InvalidCounts);
@@ -46,18 +46,18 @@ impl Weights {
     }
 
     fn update(&mut self, i: Option<usize>, delta: u64) {
-        let index = i.map(|i| i + 1).unwrap_or_default();
+        let index = i.map_or_default(|i| i + 1);
         fenwick::array::update(&mut self.fenwick_counts, index, delta);
         self.total += delta;
     }
 
     fn prefix_sum(&self, i: Option<usize>) -> u64 {
-        let index = i.map(|i| i + 1).unwrap_or_default();
+        let index = i.map_or_default(|i| i + 1);
         fenwick::array::prefix_sum(&self.fenwick_counts, index)
     }
 
     fn range(&self, i: Option<usize>) -> Range<u64> {
-        let index = i.map(|i| i + 1).unwrap_or_default();
+        let index = i.map_or_default(|i| i + 1);
 
         let upper = fenwick::array::prefix_sum(&self.fenwick_counts, index);
 
@@ -69,7 +69,7 @@ impl Weights {
         lower..upper
     }
 
-    fn len(&self) -> usize {
+    const fn len(&self) -> usize {
         self.fenwick_counts.len() - 1
     }
 
