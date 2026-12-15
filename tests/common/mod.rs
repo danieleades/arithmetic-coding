@@ -4,22 +4,23 @@ use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
 pub fn round_trip<M>(model: M, input: &[M::Symbol])
 where
     M: Model + Clone,
-    M::Symbol: PartialEq + std::fmt::Debug + Clone,
+    M::Symbol: PartialEq + std::fmt::Debug,
 {
-    let buffer = encode(model.clone(), input.to_owned());
+    let buffer = encode(model.clone(), input);
     let output = decode(model, &buffer);
 
     assert_eq!(input, output.as_slice());
 }
 
-fn encode<M>(model: M, input: Vec<M::Symbol>) -> Vec<u8>
+fn encode<M>(model: M, input: &[M::Symbol]) -> Vec<u8>
 where
     M: Model,
 {
     let bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, bitwriter).unwrap();
+    let mut encoder = Encoder::new(model, bitwriter).unwrap();
 
-    let mut bitwriter = encoder.encode_all(input).unwrap();
+    encoder.encode_sequence(input).unwrap();
+    let mut bitwriter = encoder.finish().unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()
@@ -32,5 +33,5 @@ where
     let bitreader = BitReader::endian(buffer, BigEndian);
     let mut decoder = Decoder::new(model, bitreader).unwrap();
 
-    decoder.decode_all().map(Result::unwrap).collect()
+    decoder.decode_sequence().map(Result::unwrap).collect()
 }

@@ -4,7 +4,7 @@ use arithmetic_coding::Model;
 
 mod common;
 
-use fenwick_model::{Order0, ValueError};
+use fenwick_model::{InvalidSymbol, Order0};
 
 const ALPHABET: &str =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,\n-':()[]#*;\"!?*&é/àâè%@$";
@@ -35,13 +35,10 @@ pub struct Error(char);
 
 impl Model for StringModel {
     type B = u64;
+    type Error = InvalidSymbol;
     type Symbol = char;
-    type ValueError = ValueError;
 
-    fn probability(
-        &self,
-        symbol: Option<&Self::Symbol>,
-    ) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         let fenwick_symbol = symbol.map(|c| self.alphabet.iter().position(|x| x == c).unwrap());
         self.fenwick_model.probability(fenwick_symbol.as_ref())
     }

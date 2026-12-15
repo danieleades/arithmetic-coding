@@ -17,8 +17,8 @@ pub struct Error(u8);
 
 impl Model for MyModel {
     type B = u32;
+    type Error = Error;
     type Symbol = u8;
-    type ValueError = Error;
 
     /// Given a symbol, return an interval representing the probability of that
     /// symbol occurring.

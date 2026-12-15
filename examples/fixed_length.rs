@@ -18,15 +18,15 @@ pub struct MyModel;
 
 impl fixed_length::Model for MyModel {
     type B = u32;
+    type Error = !;
     type Symbol = Symbol;
-    type ValueError = !;
 
     /// Given a symbol, return a unique interval representing the probability of
     /// that symbol occurring.
     ///
     /// Since the number of symbols in the message is fixed, no 'stop' symbol is
     /// needed.
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, Self::Error> {
         match symbol {
             Symbol::A => Ok(0..1),
             Symbol::B => Ok(1..2),

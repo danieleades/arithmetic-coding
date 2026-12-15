@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use arithmetic_coding_core::Model;
 
 use super::Weights;
-use crate::{InvalidCounts, ValueError};
+use crate::{InvalidDistribution, InvalidSymbol};
 
 /// One adaptive distribution for all positions, regardless of the preceding
 /// symbol.
@@ -14,12 +14,17 @@ pub struct Order0 {
 }
 
 impl Order0 {
-    /// Start each symbol and EOF with one count.
-    /// Counts stop increasing when the total reaches the limit.
+    /// Create a model of `size` symbols, each starting with one count.
+    ///
+    /// EOF also has one count. Counts stop increasing once their total
+    /// reaches `max_denominator`.
     ///
     /// # Errors
-    /// The limit must accommodate the alphabet and one count for EOF.
-    pub fn with_symbols(size: NonZeroUsize, max_denominator: u64) -> Result<Self, InvalidCounts> {
+    /// Returns an error unless `size` is less than `max_denominator`.
+    pub fn with_symbols(
+        size: NonZeroUsize,
+        max_denominator: u64,
+    ) -> Result<Self, InvalidDistribution> {
         let n = crate::validate_size(size, max_denominator)?;
         Ok(Self {
             weights: Weights::new(n),
@@ -27,18 +32,21 @@ impl Order0 {
         })
     }
 
-    /// Start with one positive count per symbol and reserve one count for EOF.
-    /// Counts stop increasing once their sum reaches the limit.
+    /// Create a model with an initial count for each symbol.
+    ///
+    /// EOF has one count. Counts stop increasing once their total reaches
+    /// `max_denominator`.
     ///
     /// # Errors
-    /// Rejects empty alphabets, zero counts and totals exceeding the limit.
-    pub fn from_counts(counts: &[u64], max_denominator: u64) -> Result<Self, InvalidCounts> {
+    /// Returns an error if `counts` is empty, contains a zero, or sums to
+    /// `max_denominator` or more.
+    pub fn from_counts(counts: &[u64], max_denominator: u64) -> Result<Self, InvalidDistribution> {
         let total = counts
             .iter()
             .try_fold(1u64, |sum, &x| sum.checked_add(x))
-            .ok_or(InvalidCounts)?;
+            .ok_or(InvalidDistribution)?;
         if counts.is_empty() || counts.contains(&0) || total > max_denominator {
-            return Err(InvalidCounts);
+            return Err(InvalidDistribution);
         }
         let mut weights = Weights::new(counts.len());
         for (i, &count) in counts.iter().enumerate() {
@@ -53,17 +61,17 @@ impl Order0 {
 
 impl Model for Order0 {
     type B = u64;
+    type Error = InvalidSymbol;
     type Symbol = usize;
-    type ValueError = ValueError;
 
     fn probability(
         &self,
         symbol: Option<&Self::Symbol>,
-    ) -> Result<std::ops::Range<Self::B>, Self::ValueError> {
+    ) -> Result<std::ops::Range<Self::B>, Self::Error> {
         match symbol {
             None => Ok(self.weights.range(None)),
             Some(&s) if s < self.weights.len() => Ok(self.weights.range(Some(s))),
-            Some(&s) => Err(ValueError(s)),
+            Some(&s) => Err(InvalidSymbol(s)),
         }
     }
 

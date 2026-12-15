@@ -16,10 +16,10 @@ pub struct MyModel;
 
 impl max_length::Model for MyModel {
     type B = u32;
+    type Error = !;
     type Symbol = Symbol;
-    type ValueError = !;
 
-    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Self::ValueError> {
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Self::Error> {
         match symbol {
             Some(Symbol::A) => Ok(0..1),
             Some(Symbol::B) => Ok(1..2),

@@ -6,11 +6,33 @@ pub mod fixed_length;
 pub mod max_length;
 pub mod one_shot;
 
-/// A [`Model`] is used to calculate the probability of a given symbol occuring
-/// in a sequence. The [`Model`] is used both for encoding and decoding.
+/// Predicts each symbol of a sequence, for both encoding and decoding.
 ///
-/// The more accurately a [`Model`] is able to predict the next symbol, the
-/// greater the compression ratio will be.
+/// A model divides the integers `0..denominator()` into one range per
+/// possible symbol, plus one for the end of the sequence (EOF, written
+/// `None`). Likely symbols get wide ranges. The better the model predicts the
+/// next symbol, the smaller the output.
+///
+/// # Contract
+///
+/// The encoder and decoder must use equivalent models, and each model must
+/// meet these conditions after every update:
+///
+/// - [`max_denominator`](Model::max_denominator) is positive and never changes.
+/// - [`denominator`](Model::denominator) is positive and at most
+///   `max_denominator`.
+/// - Each range returned by [`probability`](Model::probability) is nonempty,
+///   lies within `0..denominator()` and overlaps no other symbol's range.
+/// - For every `value` in `0..denominator()`, [`symbol`](Model::symbol) returns
+///   the symbol whose range contains `value`.
+///
+/// The coder panics if the denominator is out of bounds, if a range is
+/// empty or out of bounds, or if `probability` rejects a symbol returned by
+/// `symbol`. Other violations can corrupt the output and may also panic.
+///
+/// The [`fixed_length`](crate::fixed_length),
+/// [`max_length`](crate::max_length) and [`one_shot`](crate::one_shot)
+/// modules provide variants of this trait for sequences of known length.
 ///
 /// # Example
 ///
@@ -29,8 +51,8 @@ pub mod one_shot;
 ///
 /// impl Model for MyModel {
 ///     type B = u32;
+///     type Error = !;
 ///     type Symbol = Symbol;
-///     type ValueError = !;
 ///
 ///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
@@ -57,76 +79,57 @@ pub mod one_shot;
 /// }
 /// ```
 pub trait Model {
-    /// The type of symbol this [`Model`] describes
+    /// The type of symbol this model predicts.
     type Symbol;
 
-    /// Invalid symbol error
-    type ValueError: Error;
+    /// The error returned for a symbol the model cannot encode.
+    type Error: Error;
 
-    /// The internal representation to use for storing integers
+    /// The integer type of the coder's interval.
     type B: BitStore;
 
-    /// Given a symbol, return an interval representing the probability of that
-    /// symbol occurring.
+    /// Return the range of `symbol` within `0..denominator()`.
     ///
-    /// This is given as a range, over the denominator given by
-    /// [`Model::denominator`]. This range should in general include `EOF`,
-    /// which is denoted by `None`.
-    ///
-    /// For example, from the set {heads, tails}, the interval representing
-    /// heads could be `0..1`, and tails would be `1..2`, and `EOF` could be
-    /// `2..3` (with a denominator of `3`).
-    ///
-    /// This is the inverse of the [`Model::symbol`] method
+    /// `None` is EOF. For example, with a denominator of 3, heads could be
+    /// `0..1`, tails `1..2` and EOF `2..3`. This is the inverse of
+    /// [`Model::symbol`].
     ///
     /// # Errors
     ///
-    /// This returns a custom error if the given symbol is not valid
-    fn probability(
-        &self,
-        symbol: Option<&Self::Symbol>,
-    ) -> Result<Range<Self::B>, Self::ValueError>;
+    /// Returns [`Model::Error`] if the model cannot encode `symbol`.
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error>;
 
-    /// The denominator for probability ranges. See [`Model::probability`].
+    /// Return the current denominator of [`Model::probability`].
     ///
-    /// By default this method simply returns the [`Model::max_denominator`],
-    /// which is suitable for non-adaptive models.
-    ///
-    /// Adaptive models may change this value. It must remain at or below
-    /// [`Model::max_denominator`] to prevent overflow or underflow during
-    /// encoding and decoding.
+    /// Defaults to [`Model::max_denominator`]. Adaptive models may return a
+    /// smaller value.
     fn denominator(&self) -> Self::B {
         self.max_denominator()
     }
 
-    /// The maximum denominator used for probability ranges. See
-    /// [`Model::probability`].
+    /// Return the largest denominator the model will ever use.
     ///
-    /// This value is used to calculate an appropriate precision for the
-    /// encoding, therefore this value must not change, and
-    /// [`Model::denominator`] must never exceed it.
+    /// The coder chooses its precision from this value.
     fn max_denominator(&self) -> Self::B;
 
-    /// Given a value, return the symbol whose probability range it falls in.
+    /// Return the symbol whose range contains `value`, or `None` for EOF.
     ///
-    /// `None` indicates `EOF`
-    ///
-    /// This is the inverse of the [`Model::probability`] method
+    /// This is the inverse of [`Model::probability`].
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol>;
 
-    /// Update the current state of the model with the latest symbol.
+    /// Record that `symbol` was coded.
     ///
-    /// This method only needs to be implemented for 'adaptive' models. It's a
-    /// no-op by default.
+    /// Adaptive models update their predictions here. The default does
+    /// nothing.
     fn update(&mut self, _symbol: Option<&Self::Symbol>) {}
 }
 
 impl<M: Model + ?Sized> Model for &mut M {
     type B = M::B;
+    type Error = M::Error;
     type Symbol = M::Symbol;
-    type ValueError = M::ValueError;
 
-    fn probability(&self, symbol: Option<&M::Symbol>) -> Result<Range<M::B>, M::ValueError> {
+    fn probability(&self, symbol: Option<&M::Symbol>) -> Result<Range<M::B>, M::Error> {
         (**self).probability(symbol)
     }
 

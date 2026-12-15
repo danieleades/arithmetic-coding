@@ -16,8 +16,8 @@ mod integer {
 
     impl arithmetic_coding::Model for Model {
         type B = u32;
+        type Error = Error;
         type Symbol = u8;
-        type ValueError = Error;
 
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Error> {
             match symbol {
@@ -59,8 +59,8 @@ mod symbolic {
 
     impl arithmetic_coding::Model for Model {
         type B = u32;
+        type Error = !;
         type Symbol = Symbol;
-        type ValueError = !;
 
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
@@ -108,7 +108,7 @@ where
 {
     let bitwriter = BitWriter::endian(Vec::default(), BigEndian);
 
-    let mut stream = encoder::Stream::new(PRECISION, bitwriter).unwrap();
+    let mut stream = encoder::Stream::new(bitwriter, PRECISION).unwrap();
     stream
         .with_model(model1)
         .unwrap()
@@ -132,7 +132,7 @@ where
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
 
-    let mut stream = decoder::Stream::new(PRECISION, bitreader).unwrap();
+    let mut stream = decoder::Stream::new(bitreader, PRECISION).unwrap();
     let output1 = stream
         .with_model(model1)
         .unwrap()

@@ -1,17 +1,19 @@
-//! The [`Encoder`] half of the arithmetic coding library.
+//! Turn symbols into bits.
+//!
+//! Use [`Encoder`] to code one sequence with one model. Use [`Stream`] to
+//! code several sequences or fields, each with its own model.
 
 use std::{io, ops::Range};
 
 use bitstream_io::BitWrite;
 
-use crate::{BitStore, Error, Model, PrecisionError, common};
+use crate::{BitStore, ConfigError, Error, Model, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
-/// An arithmetic encoder
+/// Encodes symbols with one [`Model`] and writes the bits to a [`BitWrite`].
 ///
-/// An arithmetic encoder converts a stream of symbols into a stream of bits,
-/// using a predictive [`Model`].
+/// See the [round trip](crate#finishing-a-stream) for an example.
 #[derive(Debug)]
 pub struct Encoder<M, W>
 where
@@ -27,105 +29,88 @@ where
     M: Model,
     W: BitWrite,
 {
-    /// Construct a new [`Encoder`].
-    ///
-    /// Choose the highest precision that leaves room for scaling.
+    /// Create an encoder with the highest precision the model allows.
     ///
     /// # Errors
-    /// Returns an error if the model cannot fit the register.
-    pub fn new(model: M, bitwriter: W) -> Result<Self, PrecisionError> {
+    /// Returns an error if the model's maximum denominator is zero or too
+    /// large for [`Model::B`].
+    pub fn new(model: M, writer: W) -> Result<Self, ConfigError> {
         let precision = common::default_precision(model.max_denominator())?;
-        Self::with_precision(model, bitwriter, precision)
+        Self::with_precision(model, writer, precision)
     }
 
-    /// Construct a new [`Encoder`] with a custom precision.
+    /// Create an encoder with the given [precision](crate::default_precision).
+    ///
+    /// The decoder must use the same precision.
     ///
     /// # Errors
-    /// Returns an error if the precision or model is incompatible.
-    pub fn with_precision(model: M, bitwriter: W, precision: u32) -> Result<Self, PrecisionError> {
-        let state = Stream::new(precision, bitwriter)?;
-        Self::with_stream(state, model)
+    /// Returns an error if the precision or model does not fit [`Model::B`].
+    pub fn with_precision(model: M, writer: W, precision: u32) -> Result<Self, ConfigError> {
+        let stream = Stream::new(writer, precision)?;
+        Self::with_stream(model, stream)
     }
 
-    /// Create an encoder from an existing [`Stream`].
+    /// Create an encoder that continues an existing [`Stream`].
     ///
-    /// Restores ownership after [`Self::into_inner`]. For temporary model
-    /// changes, prefer [`Stream::with_model`], which borrows the stream.
+    /// This reverses [`Self::into_inner`]. To switch models temporarily,
+    /// [`Stream::with_model`] is simpler.
     ///
     /// # Errors
-    /// Returns an error if the model is incompatible with the
-    /// stream precision.
-    pub fn with_stream(state: Stream<M::B, W>, model: M) -> Result<Self, PrecisionError> {
-        state.state.check_model(model.max_denominator())?;
-        Ok(Self { model, state })
+    /// Returns an error if the model does not fit the stream's precision.
+    pub fn with_stream(model: M, stream: Stream<M::B, W>) -> Result<Self, ConfigError> {
+        stream.state.check_model(model.max_denominator())?;
+        Ok(Self {
+            model,
+            state: stream,
+        })
     }
 
-    /// Encode the symbols and EOF, finish the stream and return the bit writer.
+    /// Encode owned or borrowed symbols and EOF, leaving the stream open.
     ///
-    /// Uses [`Self::finish`]. If you passed the writer by value, recover it
-    /// here to align the last byte and retrieve the buffer. If you passed
-    /// `&mut writer`, you can ignore the returned reference.
-    ///
-    /// ```
-    /// # use arithmetic_coding::{Encoder, Error, Model};
-    /// # use bitstream_io::{BigEndian, BitWrite, BitWriter};
-    /// # fn compress<M: Model>(model: M, symbols: Vec<M::Symbol>) -> Result<Vec<u8>, Error<M::ValueError>> {
-    /// let writer = BitWriter::endian(Vec::new(), BigEndian);
-    /// let mut writer = Encoder::new(model, writer)?.encode_all(symbols)?;
-    /// writer.byte_align()?;
-    /// Ok(writer.into_writer())
-    /// # }
-    /// ```
+    /// Then call [`Self::finish`] or [`Self::finish_with_implicit_zeros`].
     ///
     /// # Errors
-    ///
-    /// Returns an error if the model rejects a symbol or EOF, or a write fails.
-    pub fn encode_all(
-        mut self,
-        symbols: impl IntoIterator<Item = M::Symbol>,
-    ) -> Result<W, Error<M::ValueError>> {
+    /// Returns the first model or I/O error. Earlier symbols remain encoded.
+    /// Discard the encoder after an I/O error.
+    pub fn encode_sequence<I>(&mut self, symbols: I) -> Result<(), Error<M::Error>>
+    where
+        I: IntoIterator,
+        I::Item: std::borrow::Borrow<M::Symbol>,
+    {
         Bound {
             state: &mut self.state,
             model: &mut self.model,
         }
-        .encode_sequence(symbols)?;
-        Ok(self.finish()?)
+        .encode_sequence(symbols)
     }
 
-    /// Encode a symbol into the provided output.
+    /// Encode one symbol. Pass `None` for EOF.
     ///
-    /// # Panics
-    /// Panics if the model returns a zero denominator or exceeds its declared
-    /// maximum.
-    ///
-    /// When you finish encoding symbols, you must manually encode an EOF symbol
-    /// by calling [`Encoder::encode`] with `None`.
-    ///
-    /// Finish the last model with [`Self::finish`] or
+    /// After the last symbol, encode EOF and then call [`Self::finish`] or
     /// [`Self::finish_with_implicit_zeros`].
     ///
     /// # Errors
     ///
-    /// Returns an error if the model rejects the symbol, a write fails,
-    /// or more than `u32::MAX` bits would be pending at once. Discard
-    /// the stream after an I/O error, including a counter overflow.
-    pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
+    /// Returns an error if the model rejects the symbol or a write fails.
+    /// Discard the encoder after an I/O error.
+    ///
+    /// # Panics
+    /// Panics if the model breaks the [contract](Model#contract).
+    pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::Error>> {
         self.state.encode_symbol(&mut self.model, symbol)
     }
 
     /// Finish encoding and return the bit writer.
     ///
-    /// Use this by default. For example, you can append a checksum without
-    /// changing how the message decodes. Keep track of where the checksum
-    /// starts, because the decoder may read past the last bit of the message.
+    /// Use this by default. It writes the fewest bits that identify the
+    /// message whatever follows, so you can append other data, such as a
+    /// checksum. The decoder may
+    /// [read past the message](crate::Decoder#reading-past-the-end), so
+    /// record where the appended data starts.
     ///
-    /// If the bits already written uniquely identify the message, this
-    /// writes nothing. Otherwise it writes the bits needed to distinguish
-    /// the message regardless of what follows.
-    ///
-    /// [`Self::encode_all`] handles EOF and calls this method for you. When
-    /// encoding manually, call `encode(None)` first. Call `byte_align()` on
-    /// the returned writer if the next field must start on a byte boundary.
+    /// Encode EOF with [`Self::encode_sequence`] or `encode(None)` first.
+    /// Call `byte_align()` on the returned writer if the next field
+    /// must start on a byte boundary.
     ///
     /// # Errors
     ///
@@ -136,17 +121,14 @@ where
 
     /// Finish encoding with at most one extra bit and return the bit writer.
     ///
-    /// This saves space by omitting zeros that the [`Decoder`](crate::Decoder)
-    /// supplies when it reaches the end of its input. Use it only when you
-    /// can give the decoder exactly the bytes of this message.
+    /// This omits trailing zeros, which the decoder
+    /// [supplies](crate::Decoder#reading-past-the-end) at the end of its
+    /// input. Use it only when you can give the decoder exactly the bytes of
+    /// this message, for example because the format records their length.
     ///
-    /// For example, if the first three bytes of a packet hold the message
-    /// and the fourth holds a checksum, pass `&packet[..3]` to the bit
-    /// reader. Passing the entire packet lets the decoder use checksum bits
-    /// in place of the omitted zeros. That can silently change the result.
-    ///
-    /// Encode EOF with `encode(None)` first. Call `byte_align()` on the
-    /// returned writer to fill any unused bits in the last byte with zeros.
+    /// Encode EOF with [`Self::encode_sequence`] or `encode(None)` first.
+    /// Call `byte_align()` on the returned writer to fill any unused bits in
+    /// the last byte with zeros.
     /// If you cannot guarantee those zeros, use [`Self::finish`].
     ///
     /// # Errors
@@ -156,102 +138,42 @@ where
         self.state.finish_with_implicit_zeros()
     }
 
-    /// Return the internal model and state of the encoder.
+    /// Return the model and the stream.
+    ///
+    /// [`Self::with_stream`] reverses this.
     pub fn into_inner(self) -> (M, Stream<M::B, W>) {
         (self.model, self.state)
     }
 }
 
-/// A model bound to a borrowed arithmetic stream.
+/// A model bound to a borrowed [`Stream`], created by [`Stream::with_model`].
 ///
-/// Dropping the binding releases the stream. It performs no I/O and
-/// does not process an end symbol. Pass `&mut model` to keep adaptive
-/// state when switching to a different model and back.
+/// Dropping it releases the stream. That performs no I/O and encodes no EOF.
 #[derive(Debug)]
 pub struct Bound<'a, M: Model, W: BitWrite> {
     state: &'a mut Stream<M::B, W>,
     model: M,
 }
 
-impl<B: BitStore, W: BitWrite> Stream<B, W> {
-    /// Use a model for part of this stream, preserving the arithmetic interval.
-    ///
-    /// Both endpoints must switch models at the same symbol boundary.
-    /// A model passed by value is dropped with the binding.
-    ///
-    /// # Errors
-    /// Returns an error if the maximum denominator is incompatible with the
-    /// stream precision.
-    pub fn with_model<M: Model<B = B>>(
-        &mut self,
-        model: M,
-    ) -> Result<Bound<'_, M, W>, PrecisionError> {
-        self.state.check_model(model.max_denominator())?;
-        Ok(Bound { state: self, model })
-    }
-
-    /// Encode a field with no end symbol.
-    ///
-    /// # Errors
-    /// Returns an invalid field or write error.
-    /// Incompatible precision is rejected before processing the field.
-    #[allow(
-        clippy::needless_pass_by_value,
-        reason = "match decode_one and support temporary models"
-    )]
-    pub fn encode_one<M: crate::one_shot::Model<B = B>>(
-        &mut self,
-        model: M,
-        value: &M::Symbol,
-    ) -> Result<(), Error<M::ValueError>> {
-        let max = model.max_denominator();
-        self.state.check_model(max)?;
-        let range = model.probability(value).map_err(Error::ValueError)?;
-        self.scale(range, max)?;
-        Ok(())
-    }
-
-    fn encode_symbol<M: Model<B = B>>(
-        &mut self,
-        model: &mut M,
-        symbol: Option<&M::Symbol>,
-    ) -> Result<(), Error<M::ValueError>> {
-        let p = model.probability(symbol).map_err(Error::ValueError)?;
-        let denominator = model.denominator();
-        assert!(
-            denominator > B::ZERO && denominator <= model.max_denominator(),
-            "denominator must be positive and at most max_denominator"
-        );
-
-        self.scale(p, denominator)?;
-        model.update(symbol);
-
-        Ok(())
-    }
-}
-
 impl<M: Model, W: BitWrite> Bound<'_, M, W> {
-    /// Encode one symbol. Pass `None` for the model’s end symbol.
+    /// Encode one symbol. Pass `None` for EOF.
     ///
     /// # Errors
-    /// Returns a model error for an invalid symbol or an I/O error on write
-    /// failure. Discard the stream after an I/O error.
+    /// Returns an error if the model rejects the symbol or a write fails.
+    /// Discard the stream after an I/O error.
     ///
     /// # Panics
-    /// Panics if the model violates its denominator or inverse lookup contract.
-    pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::ValueError>> {
+    /// Panics if the model breaks the [contract](Model#contract).
+    pub fn encode(&mut self, symbol: Option<&M::Symbol>) -> Result<(), Error<M::Error>> {
         self.state.encode_symbol(&mut self.model, symbol)
     }
 
-    /// Encode a sequence and its end symbol, leaving the stream open.
-    ///
-    /// Accepts owned or borrowed symbols. Use `&mut model` when binding
-    /// to keep the model's final state.
+    /// Encode owned or borrowed symbols and EOF, leaving the stream open.
     ///
     /// # Errors
     /// Returns the first model or I/O error. Earlier symbols remain encoded.
     /// Discard the stream after an I/O error.
-    pub fn encode_sequence<I>(mut self, symbols: I) -> Result<(), Error<M::ValueError>>
+    pub fn encode_sequence<I>(mut self, symbols: I) -> Result<(), Error<M::Error>>
     where
         I: IntoIterator,
         I::Item: std::borrow::Borrow<M::Symbol>,
@@ -264,7 +186,11 @@ impl<M: Model, W: BitWrite> Bound<'_, M, W> {
     }
 }
 
-/// An arithmetic encoder stream. Use [`Self::with_model`] to switch models.
+/// An encoder that is not tied to one model.
+///
+/// Use [`Self::with_model`] for each sequence, or [`Self::encode_one`] for
+/// each one-shot symbol, then [`Self::finish`].
+/// See [several models in one stream](crate#several-models-in-one-stream).
 #[derive(Debug)]
 pub struct Stream<B, W>
 where
@@ -273,7 +199,7 @@ where
 {
     state: common::State<B>,
     pending: u32,
-    output: W,
+    writer: W,
 }
 
 impl<B, W> Stream<B, W>
@@ -281,23 +207,83 @@ where
     B: BitStore,
     W: BitWrite,
 {
-    /// Manually construct a [`Stream`].
+    /// Create a stream with the given [precision](crate::default_precision).
     ///
-    /// Normally this would be done automatically using the [`Encoder::new`]
-    /// method.
+    /// The decoder must use the same precision, and every model must fit it.
     ///
     /// # Errors
-    /// Returns an error unless the precision is at least two and less than the
-    /// register width.
-    pub fn new(precision: u32, output: W) -> Result<Self, PrecisionError> {
+    /// Returns an error unless the precision is at least 2 and less than
+    /// `B::BITS`.
+    pub fn new(writer: W, precision: u32) -> Result<Self, ConfigError> {
         let state = common::State::new(precision)?;
         let pending = 0;
 
         Ok(Self {
             state,
             pending,
-            output,
+            writer,
         })
+    }
+
+    /// Use `model` for the next symbols in the stream.
+    ///
+    /// The decoder must switch models at the same symbol. A model passed by
+    /// value is dropped with the [`Bound`]. Pass `&mut model` instead to keep
+    /// an adaptive model's state for later sequences.
+    ///
+    /// # Errors
+    /// Returns an error if the model does not fit the stream's precision. The
+    /// stream remains usable.
+    pub fn with_model<M: Model<B = B>>(
+        &mut self,
+        model: M,
+    ) -> Result<Bound<'_, M, W>, ConfigError> {
+        self.state.check_model(model.max_denominator())?;
+        Ok(Bound { state: self, model })
+    }
+
+    /// Encode one symbol with a [one-shot model](crate::one_shot::Model), with
+    /// no EOF. Pass `&model` to reuse the model for later fields.
+    ///
+    /// # Errors
+    /// Returns an error if the model does not fit the stream's precision or
+    /// rejects `symbol`, or a write fails. Nothing is written if the model
+    /// does not fit or rejects `symbol`.
+    ///
+    /// # Panics
+    /// Panics if the model breaks the [contract](Model#contract).
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "match decode_one and support temporary models"
+    )]
+    pub fn encode_one<M: crate::one_shot::Model<B = B>>(
+        &mut self,
+        model: M,
+        symbol: &M::Symbol,
+    ) -> Result<(), Error<M::Error>> {
+        let max = model.max_denominator();
+        self.state.check_model(max)?;
+        let range = model.probability(symbol).map_err(Error::Model)?;
+        self.scale(range, max)?;
+        Ok(())
+    }
+
+    fn encode_symbol<M: Model<B = B>>(
+        &mut self,
+        model: &mut M,
+        symbol: Option<&M::Symbol>,
+    ) -> Result<(), Error<M::Error>> {
+        let p = model.probability(symbol).map_err(Error::Model)?;
+        let denominator = model.denominator();
+        assert!(
+            denominator > B::ZERO && denominator <= model.max_denominator(),
+            "denominator must be positive and at most max_denominator"
+        );
+
+        self.scale(p, denominator)?;
+        model.update(symbol);
+
+        Ok(())
     }
 
     fn scale(&mut self, p: Range<B>, denominator: B) -> io::Result<()> {
@@ -333,9 +319,9 @@ where
     }
 
     fn emit(&mut self, bit: bool) -> io::Result<()> {
-        self.output.write_bit(bit)?;
+        self.writer.write_bit(bit)?;
         for _ in 0..self.pending {
-            self.output.write_bit(!bit)?;
+            self.writer.write_bit(!bit)?;
         }
         self.pending = 0;
         Ok(())
@@ -361,10 +347,10 @@ where
             (false, false) => {
                 let bit = self.state.low > self.state.quarter();
                 self.emit(bit)?;
-                self.output.write_bit(!bit)?;
+                self.writer.write_bit(!bit)?;
             }
         }
-        Ok(self.output)
+        Ok(self.writer)
     }
 
     /// Finish the stream as described in
@@ -379,9 +365,9 @@ where
         // Every middle-half rescaling fixes that point, so the deferred
         // complements of the leading one can all be implicit zeros.
         if self.pending != 0 || self.state.low != B::ZERO {
-            self.output.write_bit(true)?;
+            self.writer.write_bit(true)?;
         }
-        Ok(self.output)
+        Ok(self.writer)
     }
 }
 
@@ -393,7 +379,7 @@ mod tests {
 
     #[test]
     fn deferred_counter_cannot_wrap() {
-        let mut state = Stream::<u32, _>::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+        let mut state = Stream::<u32, _>::new(BitWriter::endian(Vec::new(), BigEndian), 6).unwrap();
         state.pending = u32::MAX - 1;
         // The middle half rescales to full width and defers exactly one bit.
         state.scale(1..3, 4).unwrap();
@@ -424,7 +410,7 @@ mod tests {
                 for pending in 0..=5 {
                     let state = || {
                         let mut s =
-                            Stream::new(6, BitWriter::endian(Vec::new(), BigEndian)).unwrap();
+                            Stream::new(BitWriter::endian(Vec::new(), BigEndian), 6).unwrap();
                         s.state.low = low;
                         s.state.high = high;
                         s.pending = pending;

@@ -25,13 +25,12 @@ where
     M: Model,
     I: IntoIterator<Item = M::Symbol>,
 {
-    // Give the encoder the writer by value. encode_all returns it so we can
+    // Give the encoder the writer by value. finish returns it so we can
     // pad the last byte and retrieve the buffer.
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut bitwriter = Encoder::new(model, writer)
-        .unwrap()
-        .encode_all(input)
-        .unwrap();
+    let mut encoder = Encoder::new(model, writer).unwrap();
+    encoder.encode_sequence(input).unwrap();
+    let mut bitwriter = encoder.finish().unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()
@@ -43,7 +42,7 @@ where
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
     let mut decoder = Decoder::new(model, bitreader).unwrap();
-    decoder.decode_all().map(Result::unwrap).collect()
+    decoder.decode_sequence().map(Result::unwrap).collect()
 }
 
 #[allow(unused)]

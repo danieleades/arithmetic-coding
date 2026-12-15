@@ -1,7 +1,5 @@
-use arithmetic_coding::{decoder, encoder};
+use arithmetic_coding::{Model, decoder, default_precision, encoder};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
-
-const PRECISION: u32 = 12;
 
 mod integer {
 
@@ -15,8 +13,8 @@ mod integer {
 
     impl arithmetic_coding::Model for Model {
         type B = u32;
+        type Error = Error;
         type Symbol = u8;
-        type ValueError = Error;
 
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Error> {
             match symbol {
@@ -58,8 +56,8 @@ mod symbolic {
 
     impl arithmetic_coding::Model for Model {
         type B = u32;
+        type Error = !;
         type Symbol = Symbol;
-        type ValueError = !;
 
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
@@ -89,12 +87,17 @@ mod symbolic {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use symbolic::Symbol;
 
+    let precision = default_precision(
+        integer::Model
+            .max_denominator()
+            .max(symbolic::Model.max_denominator()),
+    )?;
     let letters = [Symbol::A, Symbol::B, Symbol::C];
     let numbers = [2, 1, 1, 2, 3];
 
     // Each sequence has its own end symbol. Finish the stream only once.
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut output = encoder::Stream::new(PRECISION, writer)?;
+    let mut output = encoder::Stream::new(writer, precision)?;
     output
         .with_model(symbolic::Model)?
         .encode_sequence(&letters)?;
@@ -107,7 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Reuse the reader's lookahead when changing models.
     let reader = BitReader::endian(bytes.as_slice(), BigEndian);
-    let mut input = decoder::Stream::new(PRECISION, reader)?;
+    let mut input = decoder::Stream::new(reader, precision)?;
     let decoded_letters = input
         .with_model(symbolic::Model)?
         .decode_sequence()

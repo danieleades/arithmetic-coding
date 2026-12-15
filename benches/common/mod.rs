@@ -22,9 +22,10 @@ where
     I: IntoIterator<Item = M::Symbol>,
 {
     let mut bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, &mut bitwriter).unwrap();
+    let mut encoder = Encoder::new(model, &mut bitwriter).unwrap();
 
-    encoder.encode_all(input).unwrap();
+    encoder.encode_sequence(input).unwrap();
+    encoder.finish().unwrap();
     bitwriter.byte_align().unwrap();
 
     bitwriter.into_writer()
@@ -36,5 +37,5 @@ where
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
     let mut decoder = Decoder::new(model, bitreader).unwrap();
-    decoder.decode_all().map(Result::unwrap).collect()
+    decoder.decode_sequence().map(Result::unwrap).collect()
 }

@@ -1,7 +1,13 @@
 use std::ops::{Add, AddAssign, Div, Mul, Shl, ShlAssign, Sub};
 
-/// A trait for a type that can be used for the internal integer representation
-/// of an encoder or decoder
+/// The type that stores the coder's interval.
+///
+/// The crate implements it for `u32`, `u64`, `u128` and `usize`. A wider type
+/// allows a higher precision and larger model denominators.
+///
+/// Implementations must behave like unsigned integers with [`Self::BITS`]
+/// bits. Arithmetic, shifts and comparisons must agree with unsigned integer
+/// operations for representable results.
 pub trait BitStore:
     Shl<u32, Output = Self>
     + ShlAssign<u32>
@@ -14,16 +20,17 @@ pub trait BitStore:
     + Copy
     + std::fmt::Debug
 {
-    /// the number of bits needed to represent this type
+    /// The number of bits in the type.
     const BITS: u32;
 
-    /// the additive identity
+    /// Zero.
     const ZERO: Self;
 
-    /// the multiplicative identity
+    /// One.
     const ONE: Self;
 
-    /// integer natural logarithm, rounded down
+    /// Return the base-2 logarithm, rounded down. The coder calls this
+    /// only for positive inputs.
     fn log2(self) -> u32;
 }
 

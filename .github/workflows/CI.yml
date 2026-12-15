@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
-      - run: cargo test --all-features
+      - run: cargo test --workspace --all-features
 
   fmt:
     name: format
@@ -43,7 +43,8 @@ jobs:
     name: docs
     runs-on: ubuntu-latest
     env:
-      RUSTDOCFLAGS: -D warnings
+      # Check the feature badges enabled by doc_cfg on docs.rs.
+      RUSTDOCFLAGS: -D warnings --cfg docsrs
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly

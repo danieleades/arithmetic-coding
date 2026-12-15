@@ -17,9 +17,10 @@ where
     M: Model,
 {
     let mut bitwriter = BitWriter::endian(Vec::new(), BigEndian);
-    let encoder = Encoder::new(model, &mut bitwriter).unwrap();
+    let mut encoder = Encoder::new(model, &mut bitwriter).unwrap();
 
-    encoder.encode_all(input).expect("failed to encode data!");
+    encoder.encode_sequence(input).unwrap();
+    encoder.finish().expect("failed to encode data!");
     
     bitwriter.byte_align().expect("failed to byte-align the stream");
 
@@ -33,5 +34,5 @@ where
     let bitreader = BitReader::endian(buffer, BigEndian);
     let mut decoder = Decoder::new(model, bitreader).unwrap();
 
-    decoder.decode_all().map(Result::unwrap).collect()
+    decoder.decode_sequence().map(Result::unwrap).collect()
 }

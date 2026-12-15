@@ -25,8 +25,8 @@ pub struct Error(char);
 
 impl Model for StringModel {
     type B = usize;
+    type Error = Error;
     type Symbol = char;
-    type ValueError = Error;
 
     #[allow(clippy::range_plus_one)]
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<usize>, Error> {
