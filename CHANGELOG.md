@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-v0.5.0...arithmetic-coding-v0.6.0) - 2026-12-15
+
+### Added
+
+- [**breaking**] unify sequence coding and fix Order1 message starts ([#146](https://github.com/danieleades/arithmetic-coding/pull/146))
+- [**breaking**] name Fenwick models Order0 and Order1 and re-export them behind `fenwick` ([#141](https://github.com/danieleades/arithmetic-coding/pull/141))
+- [**breaking**] validate uniform and seeded Fenwick models ([#138](https://github.com/danieleades/arithmetic-coding/pull/138))
+- [**breaking**] replace chain with scoped sequences and add one-shot fields ([#137](https://github.com/danieleades/arithmetic-coding/pull/137))
+- bind a borrowed or owned model to an arithmetic stream ([#136](https://github.com/danieleades/arithmetic-coding/pull/136))
+- [**breaking**] return precision errors before coding ([#134](https://github.com/danieleades/arithmetic-coding/pull/134))
+- [**breaking**] return the bit writer from finish and skip unnecessary termination bits ([#130](https://github.com/danieleades/arithmetic-coding/pull/130))
+
+### Other
+
+- check docs and inherit workspace lints in fenwick-model ([#145](https://github.com/danieleades/arithmetic-coding/pull/145))
+- *(deps)* bump actions-rs-plus/clippy-check from 2.8.0 to 2.8.1 ([#129](https://github.com/danieleades/arithmetic-coding/pull/129))
+- *(deps)* bump criterion from 0.7.0 to 0.8.2 ([#144](https://github.com/danieleades/arithmetic-coding/pull/144))
+- Encode isolated buffers with compact finalisation and bound decoded output ([#143](https://github.com/danieleades/arithmetic-coding/pull/143))
+- Report deferred bit counter overflow before it corrupts the stream ([#135](https://github.com/danieleades/arithmetic-coding/pull/135))
+- repair workspace rustdoc links and clarify one-shot models ([#133](https://github.com/danieleades/arithmetic-coding/pull/133))
+- *(deps)* update serde_json to 1.0.157 for cargo-deny ([#131](https://github.com/danieleades/arithmetic-coding/pull/131))
+- *(deps)* bump test-case ([#128](https://github.com/danieleades/arithmetic-coding/pull/128))
+- *(deps)* bump actions-rs-plus/clippy-check from 2.7.1 to 2.8.0 ([#127](https://github.com/danieleades/arithmetic-coding/pull/127))
+- *(deps)* bump thiserror ([#126](https://github.com/danieleades/arithmetic-coding/pull/126))
+- *(deps)* bump test-case from 3.3.1 to 3.4.0 ([#125](https://github.com/danieleades/arithmetic-coding/pull/125))
+- *(deps)* bump codecov/codecov-action from 6 to 7 ([#116](https://github.com/danieleades/arithmetic-coding/pull/116))
+- *(deps)* bump thiserror ([#123](https://github.com/danieleades/arithmetic-coding/pull/123))
+- *(deps)* bump actions/checkout from 6 to 7 ([#117](https://github.com/danieleades/arithmetic-coding/pull/117))
+- *(deps)* bump actions-rs-plus/clippy-check from 2.7.0 to 2.7.1 ([#122](https://github.com/danieleades/arithmetic-coding/pull/122))
+- *(deps)* bump thiserror in the patch-updates group ([#121](https://github.com/danieleades/arithmetic-coding/pull/121))
+- *(deps)* bump actions-rs-plus/clippy-check from 2 to 2.7 ([#120](https://github.com/danieleades/arithmetic-coding/pull/120))
+
 ## [0.5.0](https://github.com/danieleades/arithmetic-coding/compare/arithmetic-coding-v0.4.0...arithmetic-coding-v0.5.0) - 2025-03-11
 
 ### Added

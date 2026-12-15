@@ -34,7 +34,7 @@ checksum = "5192cca8006f1fd4f7237516f40fa183bb07f8fbdfedaa0036de5ea9b0b45e78"
 
 [[package]]
 name = "arithmetic-coding"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arithmetic-coding-core",
  "bitstream-io",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "arithmetic-coding-core"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "thiserror",
 ]
@@ -226,7 +226,7 @@ checksum = "8da8259e81fd417a39d43d803d72458fcfac27206470d303e85be455e3361030"
 
 [[package]]
 name = "fenwick-model"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arithmetic-coding-core",
  "fenwick",

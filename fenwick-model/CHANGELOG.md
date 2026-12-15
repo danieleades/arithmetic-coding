@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/danieleades/arithmetic-coding/compare/fenwick-model-v0.3.0...fenwick-model-v0.4.0) - 2026-12-15
+
+### Added
+
+- [**breaking**] unify sequence coding and fix Order1 message starts ([#146](https://github.com/danieleades/arithmetic-coding/pull/146))
+
+### Other
+
+- check docs and inherit workspace lints in fenwick-model ([#145](https://github.com/danieleades/arithmetic-coding/pull/145))
+
 ## [0.3.0](https://github.com/danieleades/arithmetic-coding/releases/tag/fenwick-model-v0.3.0) - 2026-12-12
 
 ### Breaking changes
