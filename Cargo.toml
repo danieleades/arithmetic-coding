@@ -21,7 +21,7 @@ pedantic = "warn"
 [package]
 name = "arithmetic-coding"
 description = "fast and flexible arithmetic coding library"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 license.workspace = true
 keywords.workspace = true
@@ -37,8 +37,8 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-fenwick-model = { path = "./fenwick-model", version = "0.3", optional = true }
-arithmetic-coding-core = { path = "./arithmetic-coding-core", version = "0.4.2" }
+fenwick-model = { path = "./fenwick-model", version = "0.4", optional = true }
+arithmetic-coding-core = { path = "./arithmetic-coding-core", version = "0.5.0" }
 bitstream-io = "4.4.0"
 thiserror = { workspace = true }
 
