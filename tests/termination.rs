@@ -13,8 +13,8 @@ struct Alphabet {
 
 impl fixed_length::Model for Alphabet {
     type B = u32;
+    type Error = !;
     type Symbol = usize;
-    type ValueError = !;
 
     fn probability(&self, &symbol: &usize) -> Result<Range<u32>, !> {
         Ok(self.cuts[symbol]..self.cuts[symbol + 1])
@@ -37,7 +37,7 @@ fn decode(model: Alphabet, bytes: &[u8]) -> Vec<usize> {
     let reader = BitReader::endian(bytes, BigEndian);
     Decoder::with_precision(fixed_length::Wrapper::new(model), reader, 6)
         .unwrap()
-        .decode_all()
+        .decode_sequence()
         .map(Result::unwrap)
         .collect()
 }
@@ -52,14 +52,11 @@ enum Finish {
 fn encode_into<W: BitWrite>(model: Alphabet, input: &[usize], finish: Finish, writer: W) -> W {
     let mut encoder =
         Encoder::with_precision(fixed_length::Wrapper::new(model), writer, 6).unwrap();
+    encoder.encode_sequence(input).unwrap();
     if matches!(finish, Finish::ImplicitZeros) {
-        for symbol in input {
-            encoder.encode(Some(symbol)).unwrap();
-        }
-        encoder.encode(None).unwrap();
         encoder.finish_with_implicit_zeros().unwrap()
     } else {
-        encoder.encode_all(input.iter().copied()).unwrap()
+        encoder.finish().unwrap()
     }
 }
 
@@ -201,10 +198,7 @@ fn every_short_ternary_message_round_trips() {
 
 #[test]
 fn complete_buffers_respect_output_limits() {
-    use arithmetic_coding::{
-        Error,
-        buffer::{decode_from_slice, encode_to_vec},
-    };
+    use arithmetic_coding::buffer::{DecodeError, decode_from_slice, encode_to_vec};
     for input in [&[][..], &[0], &[1, 0, 1], &[1; 8], &[0; 9]] {
         let model = || {
             fixed_length::Wrapper::new(Alphabet {
@@ -219,8 +213,21 @@ fn complete_buffers_respect_output_limits() {
             input
         );
         if !input.is_empty() {
-            assert!(matches!(decode_from_slice(model(), &bytes, input.len()-1),
-                Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::InvalidData));
+            let limit = input.len() - 1;
+            assert!(matches!(
+                decode_from_slice(model(), &bytes, limit),
+                Err(DecodeError::SymbolLimit { max_symbols }) if max_symbols == limit
+            ));
         }
     }
+}
+
+#[test]
+#[should_panic(expected = "probability must return a nonempty range")]
+fn reject_empty_probability_range_before_scaling() {
+    let model = Alphabet {
+        cuts: &[0, 1, 1, 2],
+        length: 1,
+    };
+    encode(model, &[1], Finish::Ordinary);
 }

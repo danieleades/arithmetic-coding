@@ -32,6 +32,10 @@ rust-version.workspace = true
 [features]
 fenwick = ["dep:fenwick-model"]
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [dependencies]
 fenwick-model = { path = "./fenwick-model", version = "0.3", optional = true }
 arithmetic-coding-core = { path = "./arithmetic-coding-core", version = "0.4.2" }

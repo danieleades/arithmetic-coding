@@ -24,9 +24,12 @@ const SAMPLE: Alphabet<'static, u8> =
     Alphabet(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // SAMPLE has the largest alphabet of all the fields.
+    let precision =
+        arithmetic_coding::default_precision(one_shot::Model::max_denominator(&SAMPLE))?;
     let samples = [0u8, 1, 4, 4, 2, 15, 14, 0];
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut output = encoder::Stream::new(16, writer)?;
+    let mut output = encoder::Stream::new(writer, precision)?;
     let mut previous = 0u8;
 
     for sample in samples {
@@ -55,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writer.byte_align()?;
     let bytes = writer.into_writer();
     let reader = BitReader::endian(bytes.as_slice(), BigEndian);
-    let mut input = decoder::Stream::new(16, reader)?;
+    let mut input = decoder::Stream::new(reader, precision)?;
     let mut previous = 0u8;
 
     // Read the tag before deciding which distributions to use next.
@@ -91,8 +94,8 @@ struct Alphabet<'a, T>(&'a [T]);
 
 impl<T: Copy + PartialEq> one_shot::Model for Alphabet<'_, T> {
     type B = u32;
+    type Error = io::Error;
     type Symbol = T;
-    type ValueError = io::Error;
 
     fn max_denominator(&self) -> u32 {
         u32::try_from(self.0.len()).unwrap()

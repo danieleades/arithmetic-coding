@@ -2,7 +2,7 @@ use std::{fs::File, hint::black_box, io::Read, num::NonZeroUsize, ops::Range};
 
 use arithmetic_coding::Model;
 use criterion::{Criterion, criterion_group, criterion_main};
-use fenwick_model::{Order0, ValueError};
+use fenwick_model::{InvalidSymbol, Order0};
 
 mod common;
 
@@ -27,13 +27,10 @@ pub struct Error(char);
 
 impl Model for StringModel {
     type B = u64;
+    type Error = InvalidSymbol;
     type Symbol = u8;
-    type ValueError = ValueError;
 
-    fn probability(
-        &self,
-        symbol: Option<&Self::Symbol>,
-    ) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         let fenwick_symbol = symbol.map(|c| *c as usize);
         self.fenwick_model.probability(fenwick_symbol.as_ref())
     }

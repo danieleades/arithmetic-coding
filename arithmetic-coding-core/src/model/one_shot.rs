@@ -1,24 +1,20 @@
-//! Helper trait for creating Models which only accept a single symbol
+//! Models for a single symbol, which need no EOF.
 
 use std::ops::Range;
 
+#[doc(no_inline)]
 pub use crate::fixed_length::Wrapper;
 use crate::{BitStore, fixed_length};
 
-/// A [`Model`] is used to calculate the probability of a given symbol occurring
-/// in a sequence.
+/// A model for exactly one symbol.
 ///
-/// The [`Model`] is used both for encoding and decoding. A
-/// 'one-shot' only ever encodes a single symbol, and so does
-/// not need to encode an EOF symbol.
+/// This is a [`fixed_length::Model`] of length one that never adapts. Every
+/// `one_shot::Model` implements `fixed_length::Model`. It follows the
+/// [contract](crate::Model#contract) of [`crate::Model`] without an EOF.
 ///
-/// A one-shot [`Model`] is a special case of the [`fixed_length::Model`].
-///
-/// A one-shot model can be converted into a regular model using the
-/// convenience [`Wrapper`] type.
-///
-/// The more accurately a [`Model`] is able to predict the next symbol, the
-/// greater the compression ratio will be.
+/// In `arithmetic-coding`, use `encoder::Stream::encode_one` and
+/// `decoder::Stream::decode_one` for a single symbol within a stream.
+/// Use [`Wrapper`] to adapt this model for `Encoder` or `Decoder`.
 ///
 /// # Example
 ///
@@ -37,8 +33,8 @@ use crate::{BitStore, fixed_length};
 ///
 /// impl one_shot::Model for MyModel {
 ///     type B = u32;
+///     type Error = !;
 ///     type Symbol = Symbol;
-///     type ValueError = !;
 ///
 ///     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
@@ -63,37 +59,50 @@ use crate::{BitStore, fixed_length};
 /// }
 /// ```
 pub trait Model {
-    /// The type of symbol this [`Model`] describes
+    /// See [`crate::Model::Symbol`].
     type Symbol;
 
-    /// Invalid symbol error
-    type ValueError: std::error::Error;
+    /// See [`crate::Model::Error`].
+    type Error: std::error::Error;
 
-    /// The internal representation to use for storing integers
+    /// See [`crate::Model::B`].
     type B: BitStore;
 
-    /// Given a symbol, return an interval representing the probability of that
-    /// symbol occurring.
+    /// Return the range of `symbol` within `0..max_denominator()`.
     ///
-    /// The interval lies within `0..max_denominator()`. For a fair coin,
-    /// heads could occupy `0..1` and tails `1..2`. The wrapper knows to stop
-    /// after one symbol, so no interval is reserved for EOF.
-    ///
-    /// This is the inverse of [`Model::symbol`].
+    /// For a fair coin, heads could be `0..1` and tails `1..2`. This is the
+    /// inverse of [`Model::symbol`].
     ///
     /// # Errors
     ///
-    /// This returns a custom error if the given symbol is not valid
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError>;
+    /// Returns [`Model::Error`] if the model cannot encode `symbol`.
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error>;
 
-    /// The fixed denominator used by [`Model::probability`].
+    /// Return the denominator of [`Model::probability`].
     ///
     /// The coder chooses its precision from this value.
     fn max_denominator(&self) -> Self::B;
 
-    /// Return the symbol whose [`Model::probability`] interval contains
-    /// `value`.
+    /// Return the symbol whose range contains `value`.
     fn symbol(&self, value: Self::B) -> Self::Symbol;
+}
+
+impl<M: Model + ?Sized> Model for &M {
+    type B = M::B;
+    type Error = M::Error;
+    type Symbol = M::Symbol;
+
+    fn probability(&self, symbol: &M::Symbol) -> Result<Range<M::B>, M::Error> {
+        (**self).probability(symbol)
+    }
+
+    fn max_denominator(&self) -> M::B {
+        (**self).max_denominator()
+    }
+
+    fn symbol(&self, value: M::B) -> M::Symbol {
+        (**self).symbol(value)
+    }
 }
 
 impl<T> fixed_length::Model for T
@@ -101,10 +110,10 @@ where
     T: Model,
 {
     type B = T::B;
+    type Error = T::Error;
     type Symbol = T::Symbol;
-    type ValueError = T::ValueError;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         Model::probability(self, symbol)
     }
 

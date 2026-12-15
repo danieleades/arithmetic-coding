@@ -8,10 +8,10 @@ use bitstream_io::{BigEndian, BitReader, BitWriter};
 struct SmallModel;
 impl one_shot::Model for SmallModel {
     type B = u64;
+    type Error = !;
     type Symbol = u64;
-    type ValueError = !;
 
-    fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         #[allow(clippy::range_plus_one)]
         Ok(value..value + 1)
     }
@@ -29,10 +29,10 @@ impl one_shot::Model for SmallModel {
 struct BigModel;
 impl one_shot::Model for BigModel {
     type B = u64;
+    type Error = !;
     type Symbol = u64;
-    type ValueError = !;
 
-    fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, &value: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         #[allow(clippy::range_plus_one)]
         Ok(value..value + 1)
     }
@@ -74,8 +74,8 @@ fn encoder_with_precision_rejects_invalid_model() {
 fn encoder_with_stream_rejects_invalid_model() {
     assert!(
         Encoder::with_stream(
-            encoder::Stream::new(PRECISION, &mut BitWriter::endian(Vec::new(), BigEndian)).unwrap(),
             one_shot::Wrapper::new(BigModel),
+            encoder::Stream::new(&mut BitWriter::endian(Vec::new(), BigEndian), PRECISION).unwrap(),
         )
         .is_err()
     );
@@ -118,9 +118,9 @@ fn decoder_with_precision_rejects_invalid_model() {
 fn decoder_with_stream_rejects_invalid_model() {
     assert!(
         Decoder::with_stream(
-            decoder::Stream::new(PRECISION, BitReader::endian(Cursor::new(&[]), BigEndian))
-                .unwrap(),
             one_shot::Wrapper::new(BigModel),
+            decoder::Stream::new(BitReader::endian(Cursor::new(&[]), BigEndian), PRECISION)
+                .unwrap(),
         )
         .is_err()
     );
@@ -142,10 +142,51 @@ fn decoder_rejects_incompatible_binding_without_losing_stream() {
 
 #[test]
 fn precision_cannot_shift_out_the_entire_register() {
-    assert!(encoder::Stream::<u32, _>::new(32, BitWriter::endian(Vec::new(), BigEndian)).is_err());
+    assert!(encoder::Stream::<u32, _>::new(BitWriter::endian(Vec::new(), BigEndian), 32).is_err());
 }
 
 #[test]
 fn precision_must_represent_quarters() {
-    assert!(decoder::Stream::<u32, _>::new(1, BitReader::endian(&[][..], BigEndian)).is_err());
+    assert!(decoder::Stream::<u32, _>::new(BitReader::endian(&[][..], BigEndian), 1).is_err());
+}
+
+#[test]
+fn default_precision_is_usable_or_explains_why_no_precision_fits() {
+    use arithmetic_coding::{ConfigError, default_precision};
+    assert_eq!(default_precision(0u32), Err(ConfigError::ZeroDenominator));
+    assert_eq!(default_precision(32767u32), Ok(17));
+    for max in [32768u32, 65536, u32::MAX] {
+        assert_eq!(
+            default_precision(max),
+            Err(ConfigError::ModelTooLarge {
+                bits: 32,
+                denominator_bits: max.bit_width(),
+            })
+        );
+    }
+}
+
+#[test]
+fn incompatible_precision_reports_the_valid_range() {
+    use arithmetic_coding::ConfigError;
+    let mut stream =
+        encoder::Stream::new(BitWriter::endian(Vec::new(), BigEndian), PRECISION).unwrap();
+    let error = stream.encode_one(BigModel, &0).unwrap_err();
+    assert!(matches!(
+        error,
+        arithmetic_coding::Error::Config(ConfigError::IncompatibleModel {
+            precision: 32,
+            bits: 64,
+            denominator_bits: 31,
+        })
+    ));
+    assert!(error.to_string().contains("33..=33"));
+}
+
+#[test]
+#[should_panic(expected = "probability must return a nonempty range")]
+fn one_shot_rejects_a_range_past_the_denominator() {
+    let mut stream =
+        encoder::Stream::new(BitWriter::endian(Vec::new(), BigEndian), PRECISION).unwrap();
+    stream.encode_one(SmallModel, &2).unwrap();
 }

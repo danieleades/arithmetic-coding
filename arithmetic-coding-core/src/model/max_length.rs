@@ -1,23 +1,19 @@
-//! Helper trait for creating fixed-length Models
+//! Models for sequences with a maximum length.
 
 use std::ops::Range;
 
 use crate::BitStore;
 
-/// A [`Model`] is used to calculate the probability of a given symbol occurring
-/// in a sequence.
+/// A model for a sequence of at most [`max_length`](Model::max_length)
+/// symbols.
 ///
-/// The [`Model`] is used both for encoding and decoding. A
-/// 'max-length' model has a maximum length. The compressed size of a message
-/// equal to the maximum length is larger than with a
-/// [`fixed_length::Model`](crate::fixed_length::Model), but smaller than with a
-/// [`Model`](crate::Model).
+/// It follows the [contract](crate::Model#contract) of [`crate::Model`],
+/// including a range for EOF. Once the sequence reaches its maximum length,
+/// EOF is implied and costs nothing to encode. A sequence of maximum length
+/// therefore encodes smaller than with [`crate::Model`], but larger than with
+/// a [`fixed_length::Model`](crate::fixed_length::Model).
 ///
-/// A max-length model can be converted into a regular model using the
-/// convenience [`Wrapper`] type.
-///
-/// The more accurately a [`Model`] is able to predict the next symbol, the
-/// greater the compression ratio will be.
+/// Use [`Wrapper`] to pass it to an encoder or decoder.
 ///
 /// # Example
 ///
@@ -36,8 +32,8 @@ use crate::BitStore;
 ///
 /// impl max_length::Model for MyModel {
 ///     type B = u32;
+///     type Error = !;
 ///     type Symbol = Symbol;
-///     type ValueError = !;
 ///
 ///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
@@ -68,75 +64,45 @@ use crate::BitStore;
 /// }
 /// ```
 pub trait Model {
-    /// The type of symbol this [`Model`] describes
+    /// See [`crate::Model::Symbol`].
     type Symbol;
 
-    /// Invalid symbol error
-    type ValueError: std::error::Error;
+    /// See [`crate::Model::Error`].
+    type Error: std::error::Error;
 
-    /// The internal representation to use for storing integers
+    /// See [`crate::Model::B`].
     type B: BitStore;
 
-    /// Given a symbol, return an interval representing the probability of that
-    /// symbol occurring.
-    ///
-    /// This is given as a range, over the denominator given by
-    /// [`Model::denominator`]. This range should in general include `EOF`,
-    /// which is denoted by `None`.
-    ///
-    /// For example, from the set {heads, tails}, the interval representing
-    /// heads could be `0..1`, and tails would be `1..2`, and `EOF` could be
-    /// `2..3` (with a denominator of `3`).
-    ///
-    /// This is the inverse of the [`Model::symbol`] method
+    /// See [`crate::Model::probability`].
     ///
     /// # Errors
     ///
-    /// This returns a custom error if the given symbol is not valid
-    fn probability(
-        &self,
-        symbol: Option<&Self::Symbol>,
-    ) -> Result<Range<Self::B>, Self::ValueError>;
+    /// Returns [`Model::Error`] if the model cannot encode `symbol`.
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error>;
 
-    /// The denominator for probability ranges. See [`Model::probability`].
-    ///
-    /// By default this method simply returns the [`Model::max_denominator`],
-    /// which is suitable for non-adaptive models.
-    ///
-    /// Adaptive models may change this value. It must remain at or below
-    /// [`Model::max_denominator`] to prevent overflow or underflow during
-    /// encoding and decoding.
+    /// See [`crate::Model::denominator`].
     fn denominator(&self) -> Self::B {
         self.max_denominator()
     }
 
-    /// The maximum denominator used for probability ranges. See
-    /// [`Model::probability`].
-    ///
-    /// This value is used to calculate an appropriate precision for the
-    /// encoding, therefore this value must not change, and
-    /// [`Model::denominator`] must never exceed it.
+    /// See [`crate::Model::max_denominator`].
     fn max_denominator(&self) -> Self::B;
 
-    /// Given a value, return the symbol whose probability range it falls in.
-    ///
-    /// `None` indicates `EOF`
-    ///
-    /// This is the inverse of the [`Model::probability`] method
+    /// See [`crate::Model::symbol`].
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol>;
 
-    /// Update the current state of the model with the latest symbol.
+    /// Record that `symbol` was coded. EOF is not recorded.
     ///
-    /// This method only needs to be implemented for 'adaptive' models. It's a
-    /// no-op by default.
+    /// See [`crate::Model::update`].
     fn update(&mut self, _symbol: &Self::Symbol) {}
 
-    /// The maximum number of symbols to encode
+    /// Return the maximum number of symbols in the sequence.
+    ///
+    /// The value must not change while coding.
     fn max_length(&self) -> usize;
 }
 
-/// A wrapper which converts a [`max_length::Model`](Model) to a
-/// [`crate::Model`].
+/// Adapts a [`max_length::Model`](Model) to [`crate::Model`].
 #[derive(Debug, Clone)]
 pub struct Wrapper<M>
 where
@@ -150,10 +116,16 @@ impl<M> Wrapper<M>
 where
     M: Model,
 {
-    /// Construct a new wrapper from a [`Model`]
+    /// Wrap `model`.
     pub fn new(model: M) -> Self {
         let remaining = model.max_length();
         Self { model, remaining }
+    }
+
+    /// Recover the model with its learned state, discarding the remaining
+    /// length. Wrap it again to start a new sequence with a fresh limit.
+    pub fn into_inner(self) -> M {
+        self.model
     }
 }
 
@@ -162,24 +134,21 @@ where
     M: Model,
 {
     type B = M::B;
+    type Error = Error<M::Error>;
     type Symbol = M::Symbol;
-    type ValueError = Error<M::ValueError>;
 
-    fn probability(
-        &self,
-        symbol: Option<&Self::Symbol>,
-    ) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         if self.remaining == 0 {
             if symbol.is_some() {
-                Err(Error::UnexpectedSymbol)
+                Err(Error::TooManySymbols {
+                    max_length: self.model.max_length(),
+                })
             } else {
                 // got an EOF when we expected it, return a 100% probability
                 Ok(Self::B::ZERO..self.denominator())
             }
         } else {
-            self.model
-                .probability(symbol)
-                .map_err(Self::ValueError::Value)
+            self.model.probability(symbol).map_err(Error::Model)
         }
     }
 
@@ -207,17 +176,20 @@ where
     }
 }
 
-/// Fixed-length encoding/decoding errors
+/// An error from a [`Wrapper`] around a max-length model.
 #[derive(Debug, thiserror::Error)]
 pub enum Error<E>
 where
     E: std::error::Error,
 {
-    /// Model received a symbol when it expected an EOF
-    #[error("Unexpected Symbol")]
-    UnexpectedSymbol,
+    /// A symbol arrived after the sequence reached its maximum length.
+    #[error("too many symbols, expected at most {max_length}")]
+    TooManySymbols {
+        /// The maximum sequence length.
+        max_length: usize,
+    },
 
-    /// The model received an invalid symbol
+    /// The wrapped model rejected a symbol.
     #[error(transparent)]
-    Value(E),
+    Model(E),
 }

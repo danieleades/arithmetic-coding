@@ -16,8 +16,8 @@ pub struct MyModel;
 
 impl Model for MyModel {
     type B = u32;
+    type Error = !;
     type Symbol = Symbol;
-    type ValueError = !;
 
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
         Ok(match symbol {

@@ -4,61 +4,145 @@
 [![Latest Docs](https://docs.rs/arithmetic-coding/badge.svg)](https://docs.rs/arithmetic-coding/)
 [![codecov](https://codecov.io/gh/danieleades/arithmetic-coding/branch/main/graph/badge.svg?token=1qITX2tR0J)](https://codecov.io/gh/danieleades/arithmetic-coding)
 
-
 A symbolic [arithmetic coding](https://en.wikipedia.org/wiki/Arithmetic_coding) library.
 
-Extending this library is as simple as implementing the `Model` trait for your own type, and then plugging it in the provided `Encoder`/`Decoder`. Supports both fixed-length and variable-length encoding, as well as both adaptive and non-adaptive models.
+Use a built-in model or implement `Model` for your own type. Models can
+be static or adapt as they learn from each symbol.
 
-Take a look at the  [API docs](https://docs.rs/arithmetic-coding/) or the [examples](https://github.com/danieleades/arithmetic-coding/tree/main/examples).
+A **sequence** is a series of symbols coded with one model. The sequence
+methods signal the end of the sequence with EOF (`None`). When the
+length is known, the wrapper
+predicts EOF with certainty, so it takes no extra bits. A **stream** can
+combine sequences and individual one-shot symbols, which need no EOF.
+
+See the [examples](https://github.com/danieleades/arithmetic-coding/tree/main/examples).
+
+## Quick start
+
+Enable the `fenwick` feature to use the built-in adaptive models.
+This example encodes a message over four symbols and decodes it with
+a fresh copy of the same model. The decoder stops with
+`buffer::DecodeError::SymbolLimit` if the message exceeds 100 symbols.
+
+```rust
+# #[cfg(feature = "fenwick")]
+use arithmetic_coding::{buffer, fenwick::Order0};
+
+# #[cfg(feature = "fenwick")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let model = Order0::with_symbols(4.try_into()?, 1 << 16)?;
+    let symbols = [1, 3, 3, 2];
+    let bytes = buffer::encode_to_vec(model.clone(), &symbols)?;
+    let decoded = buffer::decode_from_slice(model, &bytes, 100)?;
+    assert_eq!(decoded, symbols);
+    Ok(())
+}
+# #[cfg(not(feature = "fenwick"))]
+# fn main() {}
+```
 
 ## Finishing a stream
 
-Use `encode_all` for a complete message. It encodes the end symbol (EOF)
-and calls `finish()`. Both methods consume the encoder and return the bit
-writer, so you can recover a buffer you gave the encoder by value.
+Use `Encoder` and `Decoder` to work with bits directly. The crate
+re-exports the compatible version of `bitstream_io`. The following
+examples use the same `fenwick` feature as the quick start.
+
+`encode_sequence` accepts owned or borrowed symbols and encodes EOF.
+If you encode symbols individually, call `encode(None)` for EOF.
+Call `finish()` to close the stream and recover the writer.
 
 ```rust
+# #[cfg(feature = "fenwick")]
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use arithmetic_coding::{Decoder, Encoder, fenwick::Order0};
+use arithmetic_coding::bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
+
+let model = Order0::with_symbols(4.try_into()?, 1 << 16)?;
+let symbols = [1, 3, 3, 2];
 let writer = BitWriter::endian(Vec::new(), BigEndian);
-let mut writer = Encoder::new(model, writer)?.encode_all(symbols)?;
+let mut encoder = Encoder::new(model.clone(), writer)?;
+encoder.encode_sequence(&symbols)?;
+let mut writer = encoder.finish()?;
 writer.byte_align()?;
 let bytes = writer.into_writer();
-```
 
-You can still pass `&mut writer` to `Encoder::new` and ignore the returned
-reference. With manual encoding, call `encoder.encode(None)?` for EOF before
-finishing. A message with only one possible value can take zero bytes.
+let reader = BitReader::endian(bytes.as_slice(), BigEndian);
+let mut decoder = Decoder::new(model, reader)?;
+let decoded = decoder.decode_sequence().collect::<std::io::Result<Vec<_>>>()?;
+assert_eq!(decoded, symbols);
+# Ok(())
+# }
+# #[cfg(not(feature = "fenwick"))]
+# fn main() {}
+```
 
 ### Which ending should I use?
 
-**Use `finish()` by default.** Once it returns, any bits you append are safe
-for the message you just encoded. The decoder may read ahead, so keep track of
-where the next field starts. To switch models within one arithmetic stream,
-use `with_model` and finish only after the last model. An incompatible
-binding returns an error and leaves the stream available for another model.
+**Use `finish()` by default.** Appending bits after it returns is safe.
+The decoder may read ahead, so record where the next field starts.
+
+**Use `finish_with_implicit_zeros()` for an isolated payload.** This can
+save bits by letting the decoder supply trailing zeros. Call `byte_align()`
+to pad the last byte with zeros and give the reader exactly the payload's
+bytes. For example, if a three-byte payload is followed by a checksum,
+pass `&packet[..3]`. Reading the checksum in place of the omitted zeros
+could silently change the decoded symbols.
+
+## Precision
+
+Precision is the number of bits used for each endpoint of the coder's
+interval. Higher precision reduces rounding error. The arithmetic also
+needs space for intermediate products, so only some precisions fit a
+given model and integer type. `Encoder::new` and `Decoder::new` choose
+the highest compatible precision. Both sides must use the same precision.
+
+## Several models in one stream
+
+Pass the largest maximum denominator to `default_precision`. Switch
+models with `with_model` at the same point on both sides and finish only
+after the last sequence. If a model does not fit, the stream remains usable.
 
 ```rust
-let mut stream = encoder::Stream::new(precision, writer)?;
-stream.with_model(first)?.encode_sequence(&header)?;
-stream.with_model(second)?.encode_sequence(&body)?;
-let writer = stream.finish()?;
+# #[cfg(feature = "fenwick")]
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use arithmetic_coding::{Model, decoder, default_precision, encoder, fenwick::Order0};
+use arithmetic_coding::bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
+
+let header = Order0::with_symbols(2.try_into()?, 256)?;
+let body = Order0::with_symbols(4.try_into()?, 4096)?;
+let precision = default_precision(header.max_denominator().max(body.max_denominator()))?;
+
+let writer = BitWriter::endian(Vec::new(), BigEndian);
+let mut output = encoder::Stream::new(writer, precision)?;
+output.with_model(header.clone())?.encode_sequence([1, 0])?;
+output.with_model(body.clone())?.encode_sequence([3, 3, 0])?;
+let mut writer = output.finish()?;
+writer.byte_align()?;
+let bytes = writer.into_writer();
+
+let reader = BitReader::endian(bytes.as_slice(), BigEndian);
+let mut input = decoder::Stream::new(reader, precision)?;
+let first = input.with_model(header)?.decode_sequence()
+    .collect::<std::io::Result<Vec<_>>>()?;
+let second = input.with_model(body)?.decode_sequence()
+    .collect::<std::io::Result<Vec<_>>>()?;
+assert_eq!(first, [1, 0]);
+assert_eq!(second, [3, 3, 0]);
+# Ok(())
+# }
+# #[cfg(not(feature = "fenwick"))]
+# fn main() {}
 ```
 
-See the [concatenation example](examples/concatenated.rs) for both directions.
+## Optional Fenwick models
 
-**Use `finish_with_implicit_zeros()` when you know the encoded byte length
-on the receiving side.** It saves bits by letting the decoder supply zeros
-when it runs out of input. Call `byte_align()` to fill the last partial byte
-with zeros. Give the reader only this message's bytes.
+Enable the `fenwick` feature and import `arithmetic_coding::fenwick`.
+Use `fenwick::Order0` for a single adaptive distribution or `fenwick::Order1`
+to choose a distribution by the previous symbol. Both types come from the
+standalone [fenwick-model](https://docs.rs/fenwick-model) crate. The default
+build has no runtime dependency on either Fenwick crate.
 
-For example, suppose a packet contains three encoded bytes and a checksum.
-
-```text
-packet      [ message ][ message ][ message ][ checksum ]
-reader      |---------- &packet[..3] -------|
-```
-
-Reading the whole packet could silently change the decoded message because
-the decoder would read checksum bits where it expects zeros.
+## Acknowledgements
 
 This crate is heavily inspired by
 
@@ -66,11 +150,3 @@ This crate is heavily inspired by
 - [Data Compression With Arithmetic Coding - *Mark Nelson*, 2014](https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html)
 
 *Was this useful? [Buy me a coffee](https://github.com/sponsors/danieleades/sponsorships?sponsor=danieleades&preview=true&frequency=recurring&amount=5)*
-
-### Optional Fenwick models
-
-Enable the `fenwick` feature and import `arithmetic_coding::fenwick`.
-Use `fenwick::Order0` for a single adaptive distribution or `fenwick::Order1`
-to choose a distribution by the previous symbol. Both types come from the
-standalone [fenwick-model](fenwick-model) crate. The default build has no
-runtime dependency on either Fenwick crate.

@@ -8,15 +8,25 @@ mod order1;
 pub use order0::Order0;
 pub use order1::Order1;
 
-/// The initial distribution cannot be represented within its count budget.
+/// The alphabet is too large or the initial counts are invalid.
+///
+/// A uniform alphabet must fit in memory and have fewer symbols than
+/// `max_denominator`, leaving room for EOF.
+///
+/// Every symbol needs a positive count, and one count is reserved for EOF.
+/// The counts must therefore be nonempty, positive and sum to less than
+/// `max_denominator`.
 #[derive(Debug, thiserror::Error)]
-#[error("expected nonempty positive counts with room for one EOF count")]
-pub struct InvalidCounts;
+#[error("alphabet too large or invalid counts for the maximum denominator")]
+pub struct InvalidDistribution;
 
-const fn validate_size(size: std::num::NonZeroUsize, limit: u64) -> Result<usize, InvalidCounts> {
+const fn validate_size(
+    size: std::num::NonZeroUsize,
+    limit: u64,
+) -> Result<usize, InvalidDistribution> {
     let n = size.get();
     if n as u64 >= limit || n >= isize::MAX as usize / size_of::<u64>() {
-        return Err(InvalidCounts);
+        return Err(InvalidDistribution);
     }
     Ok(n)
 }
@@ -108,9 +118,13 @@ impl Weights {
     }
 }
 
+/// A symbol outside the model's alphabet.
+///
+/// Symbols are numbered from zero, so the field is at least the alphabet
+/// size.
 #[derive(Debug, thiserror::Error)]
-#[error("invalid symbol received: {0}")]
-pub struct ValueError(pub usize);
+#[error("symbol {0} is outside the alphabet")]
+pub struct InvalidSymbol(pub usize);
 
 #[cfg(test)]
 mod tests {
