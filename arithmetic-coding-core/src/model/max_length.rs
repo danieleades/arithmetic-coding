@@ -35,6 +35,8 @@ use crate::BitStore;
 ///     type Error = !;
 ///     type Symbol = Symbol;
 ///
+///     const MAX_DENOMINATOR: u64 = 4;
+///
 ///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             Some(Symbol::A) => 0..1,
@@ -52,10 +54,6 @@ use crate::BitStore;
 ///             3..4 => None,
 ///             _ => unreachable!(),
 ///         }
-///     }
-///
-///     fn max_denominator(&self) -> u32 {
-///         4
 ///     }
 ///
 ///     fn max_length(&self) -> usize {
@@ -82,11 +80,11 @@ pub trait Model {
 
     /// See [`crate::Model::denominator`].
     fn denominator(&self) -> Self::B {
-        self.max_denominator()
+        Self::B::from_count(Self::MAX_DENOMINATOR)
     }
 
-    /// See [`crate::Model::max_denominator`].
-    fn max_denominator(&self) -> Self::B;
+    /// See [`crate::Model::MAX_DENOMINATOR`].
+    const MAX_DENOMINATOR: u64;
 
     /// See [`crate::Model::symbol`].
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol>;
@@ -137,6 +135,8 @@ where
     type Error = Error<M::Error>;
     type Symbol = M::Symbol;
 
+    const MAX_DENOMINATOR: u64 = M::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         if self.remaining == 0 {
             if symbol.is_some() {
@@ -150,10 +150,6 @@ where
         } else {
             self.model.probability(symbol).map_err(Error::Model)
         }
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        self.model.max_denominator()
     }
 
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol> {

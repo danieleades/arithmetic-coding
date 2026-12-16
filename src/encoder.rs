@@ -7,7 +7,7 @@ use std::{io, ops::Range};
 
 use bitstream_io::BitWrite;
 
-use crate::{BitStore, ConfigError, Error, Model, common};
+use crate::{BitStore, Error, Fixed, Model, Precision, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
@@ -15,13 +15,13 @@ use crate::{BitStore, ConfigError, Error, Model, common};
 ///
 /// See the [round trip](crate#finishing-a-stream) for an example.
 #[derive(Debug)]
-pub struct Encoder<M, W>
+pub struct Encoder<M, W, P: Precision<Register = M::B> = M>
 where
     M: Model,
     W: BitWrite,
 {
     model: M,
-    state: Stream<M::B, W>,
+    state: Stream<P, W>,
 }
 
 impl<M, W> Encoder<M, W>
@@ -30,39 +30,28 @@ where
     W: BitWrite,
 {
     /// Create an encoder with the highest precision the model allows.
-    ///
-    /// # Errors
-    /// Returns an error if the model's maximum denominator is zero or too
-    /// large for [`Model::B`].
-    pub fn new(model: M, writer: W) -> Result<Self, ConfigError> {
-        let precision = common::default_precision(model.max_denominator())?;
-        Self::with_precision(model, writer, precision)
+    pub fn new(model: M, writer: W) -> Self {
+        Self::with_stream(model, Stream::new(writer))
     }
 
-    /// Create an encoder with the given [precision](crate::default_precision).
-    ///
-    /// The decoder must use the same precision.
-    ///
-    /// # Errors
-    /// Returns an error if the precision or model does not fit [`Model::B`].
-    pub fn with_precision(model: M, writer: W, precision: u32) -> Result<Self, ConfigError> {
-        let stream = Stream::new(writer, precision)?;
-        Self::with_stream(model, stream)
+    /// Use exactly `N` bits of precision. Both sides must choose the same
+    /// value. An incompatible precision fails to compile.
+    pub fn with_precision<const N: u32>(model: M, writer: W) -> Encoder<M, W, Fixed<M::B, N>> {
+        Encoder::with_stream(model, Stream::new(writer))
     }
+}
 
+impl<M: Model, W: BitWrite, P: Precision<Register = M::B>> Encoder<M, W, P> {
     /// Create an encoder that continues an existing [`Stream`].
     ///
     /// This reverses [`Self::into_inner`]. To switch models temporarily,
     /// [`Stream::with_model`] is simpler.
-    ///
-    /// # Errors
-    /// Returns an error if the model does not fit the stream's precision.
-    pub fn with_stream(model: M, stream: Stream<M::B, W>) -> Result<Self, ConfigError> {
-        stream.state.check_model(model.max_denominator())?;
-        Ok(Self {
+    pub const fn with_stream(model: M, stream: Stream<P, W>) -> Self {
+        common::State::<P>::check_model::<M>();
+        Self {
             model,
             state: stream,
-        })
+        }
     }
 
     /// Encode owned or borrowed symbols and EOF, leaving the stream open.
@@ -141,7 +130,7 @@ where
     /// Return the model and the stream.
     ///
     /// [`Self::with_stream`] reverses this.
-    pub fn into_inner(self) -> (M, Stream<M::B, W>) {
+    pub fn into_inner(self) -> (M, Stream<P, W>) {
         (self.model, self.state)
     }
 }
@@ -150,12 +139,12 @@ where
 ///
 /// Dropping it releases the stream. That performs no I/O and encodes no EOF.
 #[derive(Debug)]
-pub struct Bound<'a, M: Model, W: BitWrite> {
-    state: &'a mut Stream<M::B, W>,
+pub struct Bound<'a, M: Model, W: BitWrite, P: Precision<Register = M::B>> {
+    state: &'a mut Stream<P, W>,
     model: M,
 }
 
-impl<M: Model, W: BitWrite> Bound<'_, M, W> {
+impl<M: Model, W: BitWrite, P: Precision<Register = M::B>> Bound<'_, M, W, P> {
     /// Encode one symbol. Pass `None` for EOF.
     ///
     /// # Errors
@@ -192,37 +181,28 @@ impl<M: Model, W: BitWrite> Bound<'_, M, W> {
 /// each one-shot symbol, then [`Self::finish`].
 /// See [several models in one stream](crate#several-models-in-one-stream).
 #[derive(Debug)]
-pub struct Stream<B, W>
+pub struct Stream<P, W>
 where
-    B: BitStore,
+    P: Precision,
     W: BitWrite,
 {
-    state: common::State<B>,
+    state: common::State<P>,
     pending: u32,
     writer: W,
 }
 
-impl<B, W> Stream<B, W>
+impl<B, W, P: Precision<Register = B>> Stream<P, W>
 where
     B: BitStore,
     W: BitWrite,
 {
-    /// Create a stream with the given [precision](crate::default_precision).
-    ///
-    /// The decoder must use the same precision, and every model must fit it.
-    ///
-    /// # Errors
-    /// Returns an error unless the precision is at least 2 and less than
-    /// `B::BITS`.
-    pub fn new(writer: W, precision: u32) -> Result<Self, ConfigError> {
-        let state = common::State::new(precision)?;
-        let pending = 0;
-
-        Ok(Self {
-            state,
-            pending,
+    /// Start a stream. Use the same [precision](Precision) on both sides.
+    pub fn new(writer: W) -> Self {
+        Self {
+            state: common::State::new(),
             writer,
-        })
+            pending: 0,
+        }
     }
 
     /// Use `model` for the next symbols in the stream.
@@ -230,25 +210,38 @@ where
     /// The decoder must switch models at the same symbol. A model passed by
     /// value is dropped with the [`Bound`]. Pass `&mut model` instead to keep
     /// an adaptive model's state for later sequences.
-    ///
-    /// # Errors
-    /// Returns an error if the model does not fit the stream's precision. The
-    /// stream remains usable.
-    pub fn with_model<M: Model<B = B>>(
-        &mut self,
-        model: M,
-    ) -> Result<Bound<'_, M, W>, ConfigError> {
-        self.state.check_model(model.max_denominator())?;
-        Ok(Bound { state: self, model })
+    /// The model must fit the stream precision at compile time.
+    pub const fn with_model<M: Model<B = B>>(&mut self, model: M) -> Bound<'_, M, W, P> {
+        common::State::<P>::check_model::<M>();
+        Bound { state: self, model }
     }
 
     /// Encode one symbol with a [one-shot model](crate::one_shot::Model), with
     /// no EOF. Pass `&model` to reuse the model for later fields.
     ///
+    /// A binary field requires at least four bits of precision.
+    ///
+    /// ```compile_fail,E0080
+    /// use arithmetic_coding::{Fixed, encoder, one_shot};
+    /// use arithmetic_coding::bitstream_io::{BigEndian, BitWriter};
+    /// # struct Bit;
+    /// # impl one_shot::Model for Bit {
+    /// #     type B = u32;
+    /// #     type Error = std::io::Error;
+    /// #     type Symbol = bool;
+    /// #     const MAX_DENOMINATOR: u64 = 2;
+    /// #     fn probability(&self, bit: &bool) -> std::io::Result<std::ops::Range<u32>> {
+    /// #         Ok(if *bit { 1..2 } else { 0..1 })
+    /// #     }
+    /// #     fn symbol(&self, value: u32) -> bool { value == 1 }
+    /// # }
+    /// let writer = BitWriter::endian(Vec::new(), BigEndian);
+    /// let mut stream = encoder::Stream::<Fixed<u32, 3>, _>::new(writer);
+    /// stream.encode_one(Bit, &true).unwrap();
+    /// ```
+    ///
     /// # Errors
-    /// Returns an error if the model does not fit the stream's precision or
-    /// rejects `symbol`, or a write fails. Nothing is written if the model
-    /// does not fit or rejects `symbol`.
+    /// Returns an error if the model rejects `symbol` or a write fails.
     ///
     /// # Panics
     /// Panics if the model breaks the [contract](Model#contract).
@@ -261,8 +254,8 @@ where
         model: M,
         symbol: &M::Symbol,
     ) -> Result<(), Error<M::Error>> {
-        let max = model.max_denominator();
-        self.state.check_model(max)?;
+        common::State::<P>::check_model::<crate::one_shot::Wrapper<M>>();
+        let max = B::from_count(M::MAX_DENOMINATOR);
         let range = model.probability(symbol).map_err(Error::Model)?;
         self.scale(range, max)?;
         Ok(())
@@ -274,11 +267,7 @@ where
         symbol: Option<&M::Symbol>,
     ) -> Result<(), Error<M::Error>> {
         let p = model.probability(symbol).map_err(Error::Model)?;
-        let denominator = model.denominator();
-        assert!(
-            denominator > B::ZERO && denominator <= model.max_denominator(),
-            "denominator must be positive and at most max_denominator"
-        );
+        let denominator = common::denominator(model);
 
         self.scale(p, denominator)?;
         model.update(symbol);
@@ -292,27 +281,27 @@ where
     }
 
     fn normalise(&mut self) -> io::Result<()> {
-        while self.state.high < self.state.half() || self.state.low >= self.state.half() {
-            if self.state.high < self.state.half() {
+        let half = common::State::<P>::half();
+        let quarter = common::State::<P>::quarter();
+        while self.state.high < half || self.state.low >= half {
+            if self.state.high < half {
                 self.emit(false)?;
                 self.state.high = (self.state.high << 1) + B::ONE;
                 self.state.low <<= 1;
             } else {
                 self.emit(true)?;
-                self.state.low = (self.state.low - self.state.half()) << 1;
-                self.state.high = ((self.state.high - self.state.half()) << 1) + B::ONE;
+                self.state.low = (self.state.low - half) << 1;
+                self.state.high = ((self.state.high - half) << 1) + B::ONE;
             }
         }
 
-        while self.state.low >= self.state.quarter()
-            && self.state.high < (self.state.three_quarter())
-        {
+        while self.state.low >= quarter && self.state.high < half + quarter {
             self.pending = self
                 .pending
                 .checked_add(1)
                 .ok_or_else(|| io::Error::other("too many deferred arithmetic bits"))?;
-            self.state.low = (self.state.low - self.state.quarter()) << 1;
-            self.state.high = ((self.state.high - self.state.quarter()) << 1) + B::ONE;
+            self.state.low = (self.state.low - quarter) << 1;
+            self.state.high = ((self.state.high - quarter) << 1) + B::ONE;
         }
 
         Ok(())
@@ -345,7 +334,7 @@ where
             (false, true) => self.emit(true)?,
             // Otherwise normalisation guarantees that 01 or 10 fits.
             (false, false) => {
-                let bit = self.state.low > self.state.quarter();
+                let bit = self.state.low > common::State::<P>::quarter();
                 self.emit(bit)?;
                 self.writer.write_bit(!bit)?;
             }
@@ -379,7 +368,8 @@ mod tests {
 
     #[test]
     fn deferred_counter_cannot_wrap() {
-        let mut state = Stream::<u32, _>::new(BitWriter::endian(Vec::new(), BigEndian), 6).unwrap();
+        let mut state =
+            Stream::<crate::Fixed<u32, 6>, _>::new(BitWriter::endian(Vec::new(), BigEndian));
         state.pending = u32::MAX - 1;
         // The middle half rescales to full width and defers exactly one bit.
         state.scale(1..3, 4).unwrap();
@@ -409,8 +399,10 @@ mod tests {
                 }
                 for pending in 0..=5 {
                     let state = || {
-                        let mut s =
-                            Stream::new(BitWriter::endian(Vec::new(), BigEndian), 6).unwrap();
+                        let mut s = Stream::<crate::Fixed<u32, 6>, _>::new(BitWriter::endian(
+                            Vec::new(),
+                            BigEndian,
+                        ));
                         s.state.low = low;
                         s.state.high = high;
                         s.pending = pending;

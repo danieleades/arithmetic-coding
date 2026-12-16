@@ -1,4 +1,4 @@
-use arithmetic_coding::{Model, decoder, default_precision, encoder};
+use arithmetic_coding::{decoder, encoder};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
 
 mod integer {
@@ -15,6 +15,8 @@ mod integer {
         type B = u32;
         type Error = Error;
         type Symbol = u8;
+
+        const MAX_DENOMINATOR: u64 = 4;
 
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Error> {
             match symbol {
@@ -34,10 +36,6 @@ mod integer {
                 3..4 => Some(3),
                 _ => unreachable!(),
             }
-        }
-
-        fn max_denominator(&self) -> u32 {
-            4
         }
     }
 }
@@ -59,6 +57,8 @@ mod symbolic {
         type Error = !;
         type Symbol = Symbol;
 
+        const MAX_DENOMINATOR: u64 = 4;
+
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
                 None => 0..1,
@@ -77,46 +77,35 @@ mod symbolic {
                 _ => unreachable!(),
             }
         }
-
-        fn max_denominator(&self) -> u32 {
-            4
-        }
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use symbolic::Symbol;
 
-    let precision = default_precision(
-        integer::Model
-            .max_denominator()
-            .max(symbolic::Model.max_denominator()),
-    )?;
     let letters = [Symbol::A, Symbol::B, Symbol::C];
     let numbers = [2, 1, 1, 2, 3];
 
     // Each sequence has its own end symbol. Finish the stream only once.
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut output = encoder::Stream::new(writer, precision)?;
+    let mut output = encoder::Stream::<integer::Model, _>::new(writer);
     output
-        .with_model(symbolic::Model)?
+        .with_model(symbolic::Model)
         .encode_sequence(&letters)?;
-    output
-        .with_model(integer::Model)?
-        .encode_sequence(numbers)?;
+    output.with_model(integer::Model).encode_sequence(numbers)?;
     let mut writer = output.finish()?;
     writer.byte_align()?;
     let bytes = writer.into_writer();
 
     // Reuse the reader's lookahead when changing models.
     let reader = BitReader::endian(bytes.as_slice(), BigEndian);
-    let mut input = decoder::Stream::new(reader, precision)?;
+    let mut input = decoder::Stream::<integer::Model, _>::new(reader);
     let decoded_letters = input
-        .with_model(symbolic::Model)?
+        .with_model(symbolic::Model)
         .decode_sequence()
         .collect::<std::io::Result<Vec<_>>>()?;
     let decoded_numbers = input
-        .with_model(integer::Model)?
+        .with_model(integer::Model)
         .decode_sequence()
         .collect::<std::io::Result<Vec<_>>>()?;
     assert_eq!(decoded_letters, letters);

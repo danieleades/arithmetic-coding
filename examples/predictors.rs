@@ -16,20 +16,19 @@ enum Predictor {
 
 use Predictor::{Literal, Offset, Repeat, Step};
 
-const TAG: Alphabet<'static, Predictor> = Alphabet(&[Repeat, Step, Offset, Literal]);
-const STEP: Alphabet<'static, i8> = Alphabet(&[-1, 1]);
-const NEGATIVE: Alphabet<'static, bool> = Alphabet(&[false, true]);
-const DISTANCE: Alphabet<'static, u8> = Alphabet(&[2, 3, 4]);
-const SAMPLE: Alphabet<'static, u8> =
+const TAG: Alphabet<'static, Predictor, 4> = Alphabet(&[Repeat, Step, Offset, Literal]);
+const STEP: Alphabet<'static, i8, 2> = Alphabet(&[-1, 1]);
+const NEGATIVE: Alphabet<'static, bool, 2> = Alphabet(&[false, true]);
+const DISTANCE: Alphabet<'static, u8, 3> = Alphabet(&[2, 3, 4]);
+const SAMPLE: Alphabet<'static, u8, 16> =
     Alphabet(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // SAMPLE has the largest alphabet of all the fields.
-    let precision =
-        arithmetic_coding::default_precision(one_shot::Model::max_denominator(&SAMPLE))?;
+    type Format = one_shot::Wrapper<Alphabet<'static, u8, 16>>;
     let samples = [0u8, 1, 4, 4, 2, 15, 14, 0];
     let writer = BitWriter::endian(Vec::new(), BigEndian);
-    let mut output = encoder::Stream::new(writer, precision)?;
+    let mut output = encoder::Stream::<Format, _>::new(writer);
     let mut previous = 0u8;
 
     for sample in samples {
@@ -58,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writer.byte_align()?;
     let bytes = writer.into_writer();
     let reader = BitReader::endian(bytes.as_slice(), BigEndian);
-    let mut input = decoder::Stream::new(reader, precision)?;
+    let mut input = decoder::Stream::<Format, _>::new(reader);
     let mut previous = 0u8;
 
     // Read the tag before deciding which distributions to use next.
@@ -90,16 +89,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 // Each field uses a small uniform alphabet. The predictor logic lives entirely
 // in the loops above. Replace any alphabet with a more accurate distribution.
-struct Alphabet<'a, T>(&'a [T]);
+struct Alphabet<'a, T, const N: usize>(&'a [T; N]);
 
-impl<T: Copy + PartialEq> one_shot::Model for Alphabet<'_, T> {
+impl<T: Copy + PartialEq, const N: usize> one_shot::Model for Alphabet<'_, T, N> {
     type B = u32;
     type Error = io::Error;
     type Symbol = T;
 
-    fn max_denominator(&self) -> u32 {
-        u32::try_from(self.0.len()).unwrap()
-    }
+    const MAX_DENOMINATOR: u64 = N as u64;
 
     fn probability(&self, symbol: &T) -> io::Result<Range<u32>> {
         let index = self

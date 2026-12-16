@@ -18,9 +18,9 @@ pub mod one_shot;
 /// The encoder and decoder must use equivalent models, and each model must
 /// meet these conditions after every update:
 ///
-/// - [`max_denominator`](Model::max_denominator) is positive and never changes.
+/// - [`MAX_DENOMINATOR`](Model::MAX_DENOMINATOR) is positive and never changes.
 /// - [`denominator`](Model::denominator) is positive and at most
-///   `max_denominator`.
+///   `MAX_DENOMINATOR`.
 /// - Each range returned by [`probability`](Model::probability) is nonempty,
 ///   lies within `0..denominator()` and overlaps no other symbol's range.
 /// - For every `value` in `0..denominator()`, [`symbol`](Model::symbol) returns
@@ -54,6 +54,8 @@ pub mod one_shot;
 ///     type Error = !;
 ///     type Symbol = Symbol;
 ///
+///     const MAX_DENOMINATOR: u64 = 4;
+///
 ///     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             None => 0..1,
@@ -71,10 +73,6 @@ pub mod one_shot;
 ///             3..4 => Some(Symbol::C),
 ///             _ => unreachable!(),
 ///         }
-///     }
-///
-///     fn max_denominator(&self) -> u32 {
-///         4
 ///     }
 /// }
 /// ```
@@ -101,16 +99,21 @@ pub trait Model {
 
     /// Return the current denominator of [`Model::probability`].
     ///
-    /// Defaults to [`Model::max_denominator`]. Adaptive models may return a
+    /// Defaults to [`Model::MAX_DENOMINATOR`]. Adaptive models may return a
     /// smaller value.
     fn denominator(&self) -> Self::B {
-        self.max_denominator()
+        Self::B::from_count(Self::MAX_DENOMINATOR)
     }
 
-    /// Return the largest denominator the model will ever use.
+    /// The largest denominator the model will ever use.
     ///
-    /// The coder chooses its precision from this value.
-    fn max_denominator(&self) -> Self::B;
+    /// The coder chooses its precision from this bound. A conservative
+    /// bound is fine when the alphabet size is only known at runtime.
+    /// Override [`Self::denominator`] to report the actual total in that case.
+    ///
+    /// A `u64` can hold every supported bound. Even a `u128` register
+    /// leaves at most 63 bits for the denominator.
+    const MAX_DENOMINATOR: u64;
 
     /// Return the symbol whose range contains `value`, or `None` for EOF.
     ///
@@ -129,6 +132,8 @@ impl<M: Model + ?Sized> Model for &mut M {
     type Error = M::Error;
     type Symbol = M::Symbol;
 
+    const MAX_DENOMINATOR: u64 = M::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: Option<&M::Symbol>) -> Result<Range<M::B>, M::Error> {
         (**self).probability(symbol)
     }
@@ -139,10 +144,6 @@ impl<M: Model + ?Sized> Model for &mut M {
 
     fn denominator(&self) -> M::B {
         (**self).denominator()
-    }
-
-    fn max_denominator(&self) -> M::B {
-        (**self).max_denominator()
     }
 
     fn update(&mut self, symbol: Option<&M::Symbol>) {

@@ -19,10 +19,16 @@ impl Model for StringModel {
     type Error = Error;
     type Symbol = char;
 
+    const MAX_DENOMINATOR: u64 = ALPHABET.len() as u64 + 1;
+
+    fn denominator(&self) -> usize {
+        ALPHABET.chars().count() + 1
+    }
+
     #[allow(clippy::range_plus_one)]
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Error> {
         symbol.map_or_else(
-            || Ok(ALPHABET.len()..(ALPHABET.len() + 1)),
+            || Ok(self.denominator() - 1..self.denominator()),
             |char| {
                 ALPHABET
                     .chars()
@@ -35,10 +41,6 @@ impl Model for StringModel {
 
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol> {
         ALPHABET.chars().nth(value)
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        ALPHABET.len() + 1
     }
 }
 

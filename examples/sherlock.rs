@@ -14,8 +14,10 @@ pub struct StringModel {
 
 impl StringModel {
     #[must_use]
-    pub const fn new(alphabet: Vec<char>) -> Self {
-        Self { alphabet }
+    fn new() -> Self {
+        Self {
+            alphabet: ALPHABET.chars().collect(),
+        }
     }
 }
 
@@ -27,6 +29,9 @@ impl Model for StringModel {
     type B = usize;
     type Error = Error;
     type Symbol = char;
+
+    // UTF-8 byte length bounds the number of characters. Reserve one for EOF.
+    const MAX_DENOMINATOR: u64 = ALPHABET.len() as u64 + 1;
 
     #[allow(clippy::range_plus_one)]
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<usize>, Error> {
@@ -48,7 +53,7 @@ impl Model for StringModel {
         self.alphabet.get(value).copied()
     }
 
-    fn max_denominator(&self) -> usize {
+    fn denominator(&self) -> usize {
         self.alphabet.len() + 1
     }
 }
@@ -59,7 +64,7 @@ fn main() {
     file.read_to_string(&mut input).unwrap();
     let input_bytes = input.len();
 
-    let model = StringModel::new(ALPHABET.chars().collect());
+    let model = StringModel::new();
 
     let buffer = common::encode(model.clone(), input.chars());
 

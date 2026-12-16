@@ -8,28 +8,24 @@ use crate::{InvalidDistribution, InvalidSymbol};
 /// An adaptive distribution for each preceding symbol.
 ///
 /// The first symbol and the symbol after each EOF share a table.
-/// Each table stops learning once its total reaches `max_denominator`.
+/// Each table stops learning once its total reaches `MAX`.
 /// Storage grows quadratically with the alphabet size.
 #[derive(Debug, Clone)]
-pub struct Order1 {
+pub struct Order1<const MAX: u64> {
     contexts: Vec<Weights>,
     current_context: usize,
-    max_denominator: u64,
 }
 
-impl Order1 {
+impl<const MAX: u64> Order1<MAX> {
     /// Create a model of `size` symbols, with a table for each previous
     /// symbol and one for the start of a sequence.
     ///
     /// Every table starts with one count per symbol and one for EOF.
     ///
     /// # Errors
-    /// Returns an error unless `size` is less than `max_denominator`.
-    pub fn with_symbols(
-        size: NonZeroUsize,
-        max_denominator: u64,
-    ) -> Result<Self, InvalidDistribution> {
-        let symbols = crate::validate_size(size, max_denominator)?;
+    /// Returns an error unless `size` is less than `MAX`.
+    pub fn with_symbols(size: NonZeroUsize) -> Result<Self, InvalidDistribution> {
+        let symbols = crate::validate_size(size, MAX)?;
         if symbols >= isize::MAX as usize / size_of::<Weights>() {
             return Err(InvalidDistribution);
         }
@@ -42,7 +38,6 @@ impl Order1 {
         Ok(Self {
             contexts,
             current_context: 0,
-            max_denominator,
         })
     }
 
@@ -55,10 +50,12 @@ impl Order1 {
     }
 }
 
-impl Model for Order1 {
+impl<const MAX: u64> Model for Order1<MAX> {
     type B = u64;
     type Error = InvalidSymbol;
     type Symbol = usize;
+
+    const MAX_DENOMINATOR: u64 = MAX;
 
     fn probability(&self, symbol: Option<&usize>) -> Result<std::ops::Range<u64>, InvalidSymbol> {
         let context = self.context();
@@ -74,16 +71,12 @@ impl Model for Order1 {
         self.context().total
     }
 
-    fn max_denominator(&self) -> u64 {
-        self.max_denominator
-    }
-
     fn symbol(&self, value: u64) -> Option<usize> {
         self.context().symbol(value)
     }
 
     fn update(&mut self, symbol: Option<&usize>) {
-        if self.denominator() < self.max_denominator {
+        if self.denominator() < MAX {
             self.context_mut().update(symbol.copied(), 1);
         }
         self.current_context = symbol.map_or_default(|x| x + 1);
@@ -93,8 +86,8 @@ impl Model for Order1 {
 #[test]
 fn saturated_contexts_still_switch() {
     let size = NonZeroUsize::new(2).unwrap();
-    assert!(Order1::with_symbols(size, 2).is_err());
-    let mut model = Order1::with_symbols(size, 4).unwrap();
+    assert!(Order1::<2>::with_symbols(size).is_err());
+    let mut model = Order1::<4>::with_symbols(size).unwrap();
     assert!(model.probability(Some(&2)).is_err());
     model.update(Some(&0));
     assert_eq!(model.denominator(), 3);
@@ -110,7 +103,7 @@ fn saturated_contexts_still_switch() {
 
 #[test]
 fn message_starts_and_transitions_from_zero_learn_separately() {
-    let mut model = Order1::with_symbols(8.try_into().unwrap(), 100).unwrap();
+    let mut model = Order1::<100>::with_symbols(8.try_into().unwrap()).unwrap();
     model.update(Some(&0));
     // The leading zero was not a zero-to-zero transition.
     assert_eq!(model.denominator(), 9);

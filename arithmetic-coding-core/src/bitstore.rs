@@ -17,6 +17,7 @@ pub trait BitStore:
     + Div<Output = Self>
     + AddAssign
     + PartialOrd
+    + TryFrom<u64>
     + Copy
     + std::fmt::Debug
 {
@@ -29,9 +30,14 @@ pub trait BitStore:
     /// One.
     const ONE: Self;
 
-    /// Return the base-2 logarithm, rounded down. The coder calls this
-    /// only for positive inputs.
-    fn log2(self) -> u32;
+    /// Convert a count that fits in this register.
+    ///
+    /// # Panics
+    /// Panics if the count is too large.
+    #[must_use]
+    fn from_count(count: u64) -> Self {
+        Self::try_from(count).unwrap_or_else(|_| panic!("count exceeds register width"))
+    }
 }
 
 macro_rules! impl_bitstore {
@@ -40,10 +46,6 @@ macro_rules! impl_bitstore {
             const BITS: u32 = Self::BITS;
             const ONE: Self = 1;
             const ZERO: Self = 0;
-
-            fn log2(self) -> u32 {
-                Self::ilog2(self)
-            }
         }
     };
 }

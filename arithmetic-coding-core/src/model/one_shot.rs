@@ -36,6 +36,8 @@ use crate::{BitStore, fixed_length};
 ///     type Error = !;
 ///     type Symbol = Symbol;
 ///
+///     const MAX_DENOMINATOR: u64 = 3;
+///
 ///     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             Symbol::A => 0..1,
@@ -52,10 +54,6 @@ use crate::{BitStore, fixed_length};
 ///             _ => unreachable!(),
 ///         }
 ///     }
-///
-///     fn max_denominator(&self) -> u32 {
-///         3
-///     }
 /// }
 /// ```
 pub trait Model {
@@ -68,7 +66,7 @@ pub trait Model {
     /// See [`crate::Model::B`].
     type B: BitStore;
 
-    /// Return the range of `symbol` within `0..max_denominator()`.
+    /// Return the range of `symbol` within `0..MAX_DENOMINATOR`.
     ///
     /// For a fair coin, heads could be `0..1` and tails `1..2`. This is the
     /// inverse of [`Model::symbol`].
@@ -78,10 +76,10 @@ pub trait Model {
     /// Returns [`Model::Error`] if the model cannot encode `symbol`.
     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error>;
 
-    /// Return the denominator of [`Model::probability`].
+    /// The denominator of [`Model::probability`].
     ///
     /// The coder chooses its precision from this value.
-    fn max_denominator(&self) -> Self::B;
+    const MAX_DENOMINATOR: u64;
 
     /// Return the symbol whose range contains `value`.
     fn symbol(&self, value: Self::B) -> Self::Symbol;
@@ -92,12 +90,10 @@ impl<M: Model + ?Sized> Model for &M {
     type Error = M::Error;
     type Symbol = M::Symbol;
 
+    const MAX_DENOMINATOR: u64 = M::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: &M::Symbol) -> Result<Range<M::B>, M::Error> {
         (**self).probability(symbol)
-    }
-
-    fn max_denominator(&self) -> M::B {
-        (**self).max_denominator()
     }
 
     fn symbol(&self, value: M::B) -> M::Symbol {
@@ -113,12 +109,10 @@ where
     type Error = T::Error;
     type Symbol = T::Symbol;
 
+    const MAX_DENOMINATOR: u64 = T::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         Model::probability(self, symbol)
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        self.max_denominator()
     }
 
     fn symbol(&self, value: Self::B) -> Self::Symbol {
@@ -127,9 +121,5 @@ where
 
     fn length(&self) -> usize {
         1
-    }
-
-    fn denominator(&self) -> Self::B {
-        self.max_denominator()
     }
 }

@@ -7,7 +7,7 @@ use std::{io, ops::Range};
 
 use bitstream_io::BitRead;
 
-use crate::{BitStore, ConfigError, Model, common};
+use crate::{BitStore, Fixed, Model, Precision, common};
 
 // this algorithm is derived from this article - https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
 
@@ -31,13 +31,13 @@ use crate::{BitStore, ConfigError, Model, common};
 /// - Truncated or corrupt input can decode without error, and may never reach
 ///   EOF. Limit the number of symbols you accept from untrusted input.
 #[derive(Debug)]
-pub struct Decoder<M, R>
+pub struct Decoder<M, R, P: Precision<Register = M::B> = M>
 where
     M: Model,
     R: BitRead,
 {
     model: M,
-    state: Stream<M::B, R>,
+    state: Stream<P, R>,
 }
 
 trait BitReadExt {
@@ -60,41 +60,28 @@ where
     R: BitRead,
 {
     /// Create a decoder with the highest precision the model allows.
-    ///
-    /// # Errors
-    /// Returns an error if the model's maximum denominator is zero or too
-    /// large for [`Model::B`].
-    pub fn new(model: M, reader: R) -> Result<Self, ConfigError> {
-        let precision = common::default_precision(model.max_denominator())?;
-
-        Self::with_precision(model, reader, precision)
+    pub fn new(model: M, reader: R) -> Self {
+        Self::with_stream(model, Stream::new(reader))
     }
 
-    /// Create a decoder with the given [precision](crate::default_precision).
-    ///
-    /// The encoder must have used the same precision.
-    ///
-    /// # Errors
-    /// Returns an error if the precision or model does not fit [`Model::B`].
-    pub fn with_precision(model: M, reader: R, precision: u32) -> Result<Self, ConfigError> {
-        let stream = Stream::new(reader, precision)?;
-        Self::with_stream(model, stream)
+    /// Use exactly `N` bits of precision. Both sides must choose the same
+    /// value. An incompatible precision fails to compile.
+    pub fn with_precision<const N: u32>(model: M, reader: R) -> Decoder<M, R, Fixed<M::B, N>> {
+        Decoder::with_stream(model, Stream::new(reader))
     }
+}
 
+impl<M: Model, R: BitRead, P: Precision<Register = M::B>> Decoder<M, R, P> {
     /// Create a decoder that continues an existing [`Stream`].
     ///
     /// This reverses [`Self::into_inner`]. To switch models temporarily,
     /// [`Stream::with_model`] is simpler.
-    ///
-    /// # Errors
-    /// Returns an error if the model does not fit the stream's precision.
-    pub fn with_stream(model: M, stream: Stream<M::B, R>) -> Result<Self, ConfigError> {
-        stream.state.check_model(model.max_denominator())?;
-
-        Ok(Self {
+    pub const fn with_stream(model: M, stream: Stream<P, R>) -> Self {
+        common::State::<P>::check_model::<M>();
+        Self {
             model,
             state: stream,
-        })
+        }
     }
 
     /// Return an iterator over the symbols up to EOF.
@@ -128,7 +115,7 @@ where
     /// stream to recover the reader.
     ///
     /// [`Self::with_stream`] reverses this.
-    pub fn into_inner(self) -> (M, Stream<M::B, R>) {
+    pub fn into_inner(self) -> (M, Stream<P, R>) {
         (self.model, self.state)
     }
 }
@@ -138,12 +125,12 @@ where
 /// Dropping it releases the stream. That performs no I/O and skips no
 /// symbols.
 #[derive(Debug)]
-pub struct Bound<'a, M: Model, R: BitRead> {
-    state: &'a mut Stream<M::B, R>,
+pub struct Bound<'a, M: Model, R: BitRead, P: Precision<Register = M::B>> {
+    state: &'a mut Stream<P, R>,
     model: M,
 }
 
-impl<M: Model, R: BitRead> Bound<'_, M, R> {
+impl<M: Model, R: BitRead, P: Precision<Register = M::B>> Bound<'_, M, R, P> {
     /// Decode one symbol. Returns `None` at EOF.
     ///
     /// # Errors
@@ -184,40 +171,30 @@ impl<M: Model, R: BitRead> Bound<'_, M, R> {
 /// each one-shot symbol, in the order they were encoded.
 /// See [several models in one stream](crate#several-models-in-one-stream).
 #[derive(Debug)]
-pub struct Stream<B, R>
+pub struct Stream<P, R>
 where
-    B: BitStore,
+    P: Precision,
     R: BitRead,
 {
-    state: common::State<B>,
+    state: common::State<P>,
     reader: R,
-    x: B,
+    x: P::Register,
     uninitialised: bool,
 }
 
-impl<B, R> Stream<B, R>
+impl<B, R, P: Precision<Register = B>> Stream<P, R>
 where
     B: BitStore,
     R: BitRead,
 {
-    /// Create a stream with the given [precision](crate::default_precision).
-    ///
-    /// The encoder must have used the same precision, and every model must
-    /// fit it.
-    ///
-    /// # Errors
-    /// Returns an error unless the precision is at least 2 and less than
-    /// `B::BITS`.
-    pub fn new(reader: R, precision: u32) -> Result<Self, ConfigError> {
-        let state = common::State::new(precision)?;
-        let x = B::ZERO;
-
-        Ok(Self {
-            state,
+    /// Start a stream. Use the same [precision](Precision) on both sides.
+    pub fn new(reader: R) -> Self {
+        Self {
+            state: common::State::new(),
             reader,
-            x,
+            x: B::ZERO,
             uninitialised: true,
-        })
+        }
     }
 
     /// Use `model` for the next symbols in the stream.
@@ -225,33 +202,26 @@ where
     /// The encoder must have switched models at the same symbol. A model
     /// passed by value is dropped with the [`Bound`]. Pass `&mut model`
     /// instead to keep an adaptive model's state for later sequences.
-    ///
-    /// # Errors
-    /// Returns an error if the model does not fit the stream's precision. The
-    /// stream remains usable.
-    pub fn with_model<M: Model<B = B>>(
-        &mut self,
-        model: M,
-    ) -> Result<Bound<'_, M, R>, ConfigError> {
-        self.state.check_model(model.max_denominator())?;
-        Ok(Bound { state: self, model })
+    /// The model must fit the stream precision at compile time.
+    pub const fn with_model<M: Model<B = B>>(&mut self, model: M) -> Bound<'_, M, R, P> {
+        common::State::<P>::check_model::<M>();
+        Bound { state: self, model }
     }
 
     /// Decode one symbol with a [one-shot model](crate::one_shot::Model), with
     /// no EOF. Pass `&model` to reuse the model for later fields.
     ///
     /// # Errors
-    /// Returns an error if the model does not fit the stream's precision, in
-    /// which case nothing is read, or if a read fails.
+    /// Returns an error if a read fails.
     ///
     /// # Panics
     /// Panics if the model breaks the [contract](Model#contract).
     pub fn decode_one<M: crate::one_shot::Model<B = B>>(
         &mut self,
         model: M,
-    ) -> Result<M::Symbol, crate::Error> {
+    ) -> io::Result<M::Symbol> {
         let symbol = self
-            .with_model(crate::one_shot::Wrapper::new(model))?
+            .with_model(crate::one_shot::Wrapper::new(model))
             .decode()?;
         Ok(symbol.expect("a fresh one-shot wrapper always returns a symbol"))
     }
@@ -259,11 +229,7 @@ where
     fn decode_symbol<M: Model<B = B>>(&mut self, model: &mut M) -> io::Result<Option<M::Symbol>> {
         self.initialise()?;
 
-        let denominator = model.denominator();
-        assert!(
-            denominator > B::ZERO && denominator <= model.max_denominator(),
-            "denominator must be positive and at most max_denominator"
-        );
+        let denominator = common::denominator(model);
         let value = self.value(denominator);
         let symbol = model.symbol(value);
 
@@ -291,16 +257,18 @@ where
     }
 
     fn normalise(&mut self) -> io::Result<()> {
-        while self.state.high < self.state.half() || self.state.low >= self.state.half() {
-            if self.state.high < self.state.half() {
+        let half = common::State::<P>::half();
+        let quarter = common::State::<P>::quarter();
+        while self.state.high < half || self.state.low >= half {
+            if self.state.high < half {
                 self.state.high = (self.state.high << 1) + B::ONE;
                 self.state.low <<= 1;
                 self.x <<= 1;
             } else {
                 // self.low >= self.half()
-                self.state.low = (self.state.low - self.state.half()) << 1;
-                self.state.high = ((self.state.high - self.state.half()) << 1) + B::ONE;
-                self.x = (self.x - self.state.half()) << 1;
+                self.state.low = (self.state.low - half) << 1;
+                self.state.high = ((self.state.high - half) << 1) + B::ONE;
+                self.x = (self.x - half) << 1;
             }
 
             if self.reader.next_bit()? == Some(true) {
@@ -308,12 +276,10 @@ where
             }
         }
 
-        while self.state.low >= self.state.quarter()
-            && self.state.high < (self.state.three_quarter())
-        {
-            self.state.low = (self.state.low - self.state.quarter()) << 1;
-            self.state.high = ((self.state.high - self.state.quarter()) << 1) + B::ONE;
-            self.x = (self.x - self.state.quarter()) << 1;
+        while self.state.low >= quarter && self.state.high < half + quarter {
+            self.state.low = (self.state.low - quarter) << 1;
+            self.state.high = ((self.state.high - quarter) << 1) + B::ONE;
+            self.x = (self.x - quarter) << 1;
 
             if self.reader.next_bit()? == Some(true) {
                 self.x += B::ONE;
@@ -334,7 +300,7 @@ where
     }
 
     fn fill(&mut self) -> io::Result<()> {
-        for _ in 0..self.state.precision {
+        for _ in 0..P::PRECISION {
             self.x <<= 1;
             if self.reader.next_bit()? == Some(true) {
                 self.x += B::ONE;

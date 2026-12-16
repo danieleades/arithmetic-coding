@@ -19,17 +19,19 @@ The examples use the standalone crates. With the `fenwick` feature of
 use arithmetic_coding_core::Model;
 use fenwick_model::Order0;
 
-let mut model = Order0::from_counts(&[1, 3], 100).unwrap();
+let mut model = Order0::<100>::from_counts(&[1, 3]).unwrap();
 assert_eq!(model.probability(None).unwrap(), 0..1);
 assert_eq!(model.probability(Some(&1)).unwrap(), 2..5);
 model.update(Some(&1));
 assert_eq!(model.probability(Some(&1)).unwrap(), 2..6);
 ```
 
-Use the same counts and `max_denominator` on both sides. The model increments
-the observed count until the total reaches `max_denominator`, then keeps the
+The type parameter `MAX` sets the count budget, including EOF. In the
+example above the budget is 100. Use the same counts and budget on both
+sides. The model increments
+the observed count until the total reaches `MAX`, then keeps the
 distribution fixed. With the default precision, these `u64` models support
-a positive `max_denominator` below 2³¹.
+a positive `MAX` below 2³¹.
 
 Start with `Order0` for linear storage. If the format already identifies
 fields, you can keep one `Order0` per field. Choose `Order1` when adjacent
@@ -43,6 +45,6 @@ use std::num::NonZeroUsize;
 use fenwick_model::Order1;
 
 let size = NonZeroUsize::new(256).unwrap();
-let model = Order1::with_symbols(size, 4096)?;
+let model = Order1::<4096>::with_symbols(size)?;
 # Ok::<(), fenwick_model::InvalidDistribution>(())
 ```
