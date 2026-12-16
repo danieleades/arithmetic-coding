@@ -4,11 +4,13 @@ use arithmetic_coding::Model;
 use criterion::{Criterion, criterion_group, criterion_main};
 use fenwick_model::{InvalidSymbol, Order0};
 
+type Distribution = Order0<{ 1 << 20 }>;
+
 mod common;
 
 #[derive(Debug, Clone)]
 pub struct StringModel {
-    fenwick_model: Order0,
+    fenwick_model: Distribution,
 }
 
 impl StringModel {
@@ -16,7 +18,7 @@ impl StringModel {
     /// Panics if the alphabet and EOF exceed the model budget.
     #[must_use]
     pub fn new(symbols: NonZeroUsize) -> Self {
-        let fenwick_model = Order0::with_symbols(symbols, 1 << 20).unwrap();
+        let fenwick_model = Distribution::with_symbols(symbols).unwrap();
         Self { fenwick_model }
     }
 }
@@ -30,6 +32,8 @@ impl Model for StringModel {
     type Error = InvalidSymbol;
     type Symbol = u8;
 
+    const MAX_DENOMINATOR: u64 = Distribution::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         let fenwick_symbol = symbol.map(|c| *c as usize);
         self.fenwick_model.probability(fenwick_symbol.as_ref())
@@ -39,10 +43,6 @@ impl Model for StringModel {
         self.fenwick_model
             .symbol(value)
             .map(|x| u8::try_from(x).unwrap())
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        self.fenwick_model.max_denominator()
     }
 
     fn denominator(&self) -> Self::B {

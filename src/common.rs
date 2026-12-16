@@ -1,75 +1,158 @@
-use std::ops::Range;
+use std::{
+    marker::PhantomData,
+    ops::{Range, RangeInclusive},
+};
 
-use arithmetic_coding_core::BitStore;
+use crate::{BitStore, Model};
 
-use crate::ConfigError;
-
-#[derive(Debug)]
-pub struct State<B: BitStore> {
-    pub precision: u32,
-    denominator_limit: B,
-    pub low: B,
-    pub high: B,
+/// The register and interval precision for a stream.
+///
+/// Every [model](Model) supplies its highest compatible precision.
+/// Use [Fixed] to specify an explicit precision instead.
+///
+/// If the maximum denominator uses `n` bits, the precision must be at least
+/// `n + 2` for renormalisation and at most `Register::BITS - n` to leave
+/// room for multiplication. The maximum must be positive.
+///
+/// The compiler evaluates these bounds when building a concrete coder.
+/// Run `cargo build` or `cargo test` to check them. `cargo check` alone
+/// can skip generic instantiations.
+///
+/// A 32-bit count leaves too little room in a 64-bit register.
+///
+/// ```compile_fail,E0080
+/// use arithmetic_coding::Precision;
+/// use fenwick_model::Order0;
+/// const BITS: u32 = Order0::<{ 1 << 31 }>::PRECISION;
+/// ```
+///
+/// Even a small alphabet needs a positive maximum.
+///
+/// ```compile_fail,E0080
+/// use arithmetic_coding::Precision;
+/// use fenwick_model::Order0;
+/// const BITS: u32 = Order0::<0>::PRECISION;
+/// ```
+pub trait Precision {
+    /// Integer used for interval arithmetic.
+    type Register: BitStore;
+    /// Number of bits per interval endpoint.
+    const PRECISION: u32;
 }
 
-impl<B> State<B>
-where
-    B: BitStore,
-{
-    pub fn new(precision: u32) -> Result<Self, ConfigError> {
-        if !(2..B::BITS).contains(&precision) {
-            return Err(ConfigError::InvalidPrecision {
-                precision,
-                bits: B::BITS,
-            });
+// Leave two bits for renormalisation and n bits for the intermediate
+// product of the interval width and a cumulative count.
+const fn precision_range<M: Model>() -> RangeInclusive<u32> {
+    let n = M::MAX_DENOMINATOR.bit_width();
+    assert!(n > 0, "maximum denominator must be positive");
+    assert!(
+        2 * n + 2 <= M::B::BITS,
+        "maximum denominator too large for register"
+    );
+    n + 2..=M::B::BITS - n
+}
+
+impl<M: Model> Precision for M {
+    type Register = M::B;
+
+    const PRECISION: u32 = *precision_range::<M>().end();
+}
+
+/// Check a model's current count before using it in interval arithmetic.
+pub fn denominator<M: Model>(model: &M) -> M::B {
+    let count = model.denominator();
+    assert!(
+        count > M::B::ZERO && count <= M::B::from_count(M::MAX_DENOMINATOR),
+        "denominator must be positive and at most MAX_DENOMINATOR"
+    );
+    count
+}
+
+/// A stream using register `B` with `N` bits of precision.
+///
+/// A 64-bit register cannot hold a 64-bit interval and its width.
+///
+/// ```compile_fail,E0080
+/// use arithmetic_coding::{Fixed, encoder, bitstream_io::{BigEndian, BitWriter}};
+/// let writer = BitWriter::endian(Vec::new(), BigEndian);
+/// let _ = encoder::Stream::<Fixed<u64, 64>, _>::new(writer);
+/// ```
+///
+/// Every new binding must fit. A maximum of 256 needs at least 11 bits
+/// of precision, even if the initial counts are small.
+///
+/// ```compile_fail,E0080
+/// use arithmetic_coding::{Fixed, encoder, bitstream_io::{BigEndian, BitWriter}};
+/// use fenwick_model::Order0;
+/// let writer = BitWriter::endian(Vec::new(), BigEndian);
+/// let mut stream = encoder::Stream::<Fixed<u64, 10>, _>::new(writer);
+/// let model = Order0::<256>::from_counts(&[1, 2]).unwrap();
+/// stream.with_model(model);
+/// ```
+///
+/// At the other end, the same model can use at most 55 bits.
+///
+/// ```compile_fail,E0080
+/// use arithmetic_coding::{Decoder, bitstream_io::{BigEndian, BitReader}};
+/// use fenwick_model::Order0;
+/// let reader = BitReader::endian(&[][..], BigEndian);
+/// let model = Order0::<256>::from_counts(&[1, 2]).unwrap();
+/// let _ = Decoder::with_precision::<56>(model, reader);
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct Fixed<B, const N: u32>(PhantomData<B>);
+
+impl<B: BitStore, const N: u32> Precision for Fixed<B, N> {
+    type Register = B;
+
+    const PRECISION: u32 = N;
+}
+
+#[derive(Debug)]
+pub struct State<P: Precision> {
+    pub low: P::Register,
+    pub high: P::Register,
+}
+
+impl<B: BitStore, P: Precision<Register = B>> State<P> {
+    pub fn new() -> Self {
+        const {
+            assert!(
+                P::PRECISION >= 3 && P::PRECISION < B::BITS,
+                "invalid stream precision"
+            );
         }
-        // Reserve two interval bits for renormalisation. The product of
-        // the full range and the denominator must also fit in the register.
-        let denominator_limit = B::ONE << (precision - 2).min(B::BITS - precision);
-        let low = B::ZERO;
-        let high = (B::ONE << precision) - B::ONE;
-
-        Ok(Self {
-            precision,
-            denominator_limit,
-            low,
-            high,
-        })
-    }
-
-    pub fn check_model(&self, max: B) -> Result<(), ConfigError> {
-        if max == B::ZERO {
-            return Err(ConfigError::ZeroDenominator);
+        Self {
+            low: B::ZERO,
+            high: (B::ONE << P::PRECISION) - B::ONE,
         }
-        if max >= self.denominator_limit {
-            let denominator_bits = checked_width(max)?;
-            return Err(ConfigError::IncompatibleModel {
-                denominator_bits,
-                precision: self.precision,
-                bits: B::BITS,
-            });
+    }
+
+    pub const fn check_model<M: Model<B = B>>() {
+        const {
+            let range = precision_range::<M>();
+            assert!(
+                *range.start() <= P::PRECISION,
+                "precision too low for model"
+            );
+            assert!(P::PRECISION <= *range.end(), "precision too high for model");
         }
-        Ok(())
     }
 
-    pub fn half(&self) -> B {
-        B::ONE << (self.precision - 1)
+    pub fn half() -> B {
+        B::ONE << (P::PRECISION - 1)
     }
 
-    pub fn quarter(&self) -> B {
-        B::ONE << (self.precision - 2)
-    }
-
-    pub fn three_quarter(&self) -> B {
-        self.half() + self.quarter()
+    pub fn quarter() -> B {
+        B::ONE << (P::PRECISION - 2)
     }
 
     pub fn contains_lower_half(&self) -> bool {
-        self.low == B::ZERO && self.high >= self.half()
+        self.low == B::ZERO && self.high >= Self::half()
     }
 
     pub fn contains_upper_half(&self) -> bool {
-        self.low < self.half() && self.high == (B::ONE << self.precision) - B::ONE
+        self.low < Self::half() && self.high == (B::ONE << P::PRECISION) - B::ONE
     }
 
     pub fn scale(&mut self, p: Range<B>, denominator: B) {
@@ -81,75 +164,5 @@ where
 
         self.high = self.low + (range * p.end) / denominator - B::ONE;
         self.low += (range * p.start) / denominator;
-    }
-}
-
-/// Return the highest precision compatible with `max_denominator`, as used
-/// by [`Encoder::new`](crate::Encoder::new) and [`Decoder::new`](crate::Decoder::new).
-///
-/// # Precision
-///
-/// The coder represents the endpoints of its interval in the low `precision`
-/// bits of `B`, the [`BitStore`] type. The register width is
-/// [`BitStore::BITS`], the total number of bits in `B`. Higher precision
-/// reduces rounding error when splitting the interval. Encoding and decoding
-/// must use the same precision.
-///
-/// A maximum denominator with bit width `n` requires
-/// `n + 2 <= precision <= B::BITS - n`. The lower bound reserves two bits
-/// for renormalisation. The upper bound leaves room to multiply the interval
-/// width by a cumulative count without overflowing.
-///
-/// For a stream with several models, pass the largest maximum denominator
-/// to this function.
-///
-/// # Errors
-/// Returns an error if the maximum denominator is zero or no precision
-/// can accommodate it in `B`.
-pub fn default_precision<B: BitStore>(max_denominator: B) -> Result<u32, ConfigError> {
-    Ok(B::BITS - checked_width(max_denominator)?)
-}
-
-fn checked_width<B: BitStore>(max: B) -> Result<u32, ConfigError> {
-    if max == B::ZERO {
-        return Err(ConfigError::ZeroDenominator);
-    }
-    let denominator_bits = max.log2() + 1;
-    if denominator_bits + 2 > B::BITS - denominator_bits {
-        return Err(ConfigError::ModelTooLarge {
-            bits: B::BITS,
-            denominator_bits,
-        });
-    }
-    Ok(denominator_bits)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reject_zero_before_taking_logarithms() {
-        assert_eq!(default_precision(0u32), Err(ConfigError::ZeroDenominator));
-        assert_eq!(
-            State::<u32>::new(12).unwrap().check_model(0),
-            Err(ConfigError::ZeroDenominator)
-        );
-    }
-
-    #[test]
-    fn cached_limit_matches_both_precision_constraints() {
-        for precision in 2..32 {
-            let state = State::<u32>::new(precision).unwrap();
-            for shift in 0..32 {
-                for max in [1u32 << shift, (1u32 << shift) - 1] {
-                    let bits = max.bit_width();
-                    assert_eq!(
-                        state.check_model(max).is_ok(),
-                        max > 0 && bits + 2 <= precision && bits + precision <= 32
-                    );
-                }
-            }
-        }
     }
 }

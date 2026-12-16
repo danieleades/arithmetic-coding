@@ -6,13 +6,15 @@ mod common;
 
 use fenwick_model::{InvalidSymbol, Order0};
 
+type Distribution = Order0<{ 1 << 20 }>;
+
 const ALPHABET: &str =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,\n-':()[]#*;\"!?*&é/àâè%@$";
 
 #[derive(Debug, Clone)]
 struct StringModel {
     alphabet: Vec<char>,
-    fenwick_model: Order0,
+    fenwick_model: Distribution,
 }
 
 impl StringModel {
@@ -21,7 +23,7 @@ impl StringModel {
         let size =
             std::num::NonZeroUsize::new(alphabet.len()).expect("ALPHABET contains characters");
         let fenwick_model =
-            Order0::with_symbols(size, 1 << 20).expect("the count budget covers ALPHABET and EOF");
+            Distribution::with_symbols(size).expect("the count budget covers ALPHABET and EOF");
         Self {
             alphabet,
             fenwick_model,
@@ -38,6 +40,8 @@ impl Model for StringModel {
     type Error = InvalidSymbol;
     type Symbol = char;
 
+    const MAX_DENOMINATOR: u64 = Distribution::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         let fenwick_symbol = symbol.map(|c| self.alphabet.iter().position(|x| x == c).unwrap());
         self.fenwick_model.probability(fenwick_symbol.as_ref())
@@ -46,10 +50,6 @@ impl Model for StringModel {
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol> {
         let index = self.fenwick_model.symbol(value)?;
         self.alphabet.get(index).copied()
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        self.fenwick_model.max_denominator()
     }
 
     fn denominator(&self) -> Self::B {

@@ -6,7 +6,7 @@ mod round_trip;
 
 fuzz_target!(|data: &[u8]| {
     let model =
-        Order0::with_symbols(std::num::NonZeroUsize::new(256).unwrap(), 1 << 20).unwrap();
+        Order0::<{ 1 << 20 }>::with_symbols(std::num::NonZeroUsize::new(256).unwrap()).unwrap();
     let input: Vec<usize> = data.into_iter().copied().map(usize::from).collect();
 
     round_trip::round_trip(model, input);

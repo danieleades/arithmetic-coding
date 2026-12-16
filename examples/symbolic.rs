@@ -19,6 +19,8 @@ impl Model for MyModel {
     type Error = !;
     type Symbol = Symbol;
 
+    const MAX_DENOMINATOR: u64 = 4;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
         Ok(match symbol {
             None => 0..1,
@@ -36,10 +38,6 @@ impl Model for MyModel {
             3..4 => Some(Symbol::C),
             _ => unreachable!(),
         }
-    }
-
-    fn max_denominator(&self) -> u32 {
-        4
     }
 }
 

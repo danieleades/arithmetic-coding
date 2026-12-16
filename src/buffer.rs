@@ -11,7 +11,7 @@ use std::{borrow::Borrow, io};
 
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
 
-use crate::{ConfigError, Decoder, Encoder, Error, Model};
+use crate::{Decoder, Encoder, Error, Model};
 
 /// Encode the symbols and EOF into a new payload.
 ///
@@ -20,14 +20,14 @@ use crate::{ConfigError, Decoder, Encoder, Error, Model};
 /// with certainty.
 ///
 /// # Errors
-/// Returns a configuration, symbol or write error.
+/// Returns a symbol or write error.
 pub fn encode_to_vec<M, I>(model: M, symbols: I) -> Result<Vec<u8>, Error<M::Error>>
 where
     M: Model,
     I: IntoIterator,
     I::Item: Borrow<M::Symbol>,
 {
-    let mut encoder = Encoder::new(model, BitWriter::endian(Vec::new(), BigEndian))?;
+    let mut encoder = Encoder::new(model, BitWriter::endian(Vec::new(), BigEndian));
     encoder.encode_sequence(symbols)?;
     let mut writer = encoder.finish_with_implicit_zeros()?;
     writer.byte_align()?;
@@ -37,9 +37,6 @@ where
 /// An error decoding a complete payload with [`decode_from_slice`].
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
-    /// The model does not fit the coder.
-    #[error(transparent)]
-    Config(#[from] ConfigError),
     /// The bit reader failed.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -59,13 +56,13 @@ pub enum DecodeError {
 ///
 /// # Errors
 /// Returns [`DecodeError::SymbolLimit`] if more than `max_symbols` symbols
-/// precede EOF, or a configuration or read error.
+/// precede EOF, or a read error.
 pub fn decode_from_slice<M: Model>(
     model: M,
     bytes: &[u8],
     max_symbols: usize,
 ) -> Result<Vec<M::Symbol>, DecodeError> {
-    let mut decoder = Decoder::new(model, BitReader::endian(bytes, BigEndian))?;
+    let mut decoder = Decoder::new(model, BitReader::endian(bytes, BigEndian));
     let mut output = Vec::new();
     while let Some(symbol) = decoder.decode()? {
         if output.len() == max_symbols {

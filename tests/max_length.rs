@@ -25,6 +25,8 @@ impl max_length::Model for MyModel {
     type Error = !;
     type Symbol = Symbol;
 
+    const MAX_DENOMINATOR: u64 = 4;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Self::Error> {
         match symbol {
             Some(Symbol::A) => Ok(0..1),
@@ -46,10 +48,6 @@ impl max_length::Model for MyModel {
 
     fn update(&mut self, _: &Symbol) {
         self.0 += 1;
-    }
-
-    fn max_denominator(&self) -> u32 {
-        4
     }
 
     fn max_length(&self) -> usize {

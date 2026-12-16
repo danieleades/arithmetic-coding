@@ -20,6 +20,14 @@ impl Model for MyModel {
     type Error = Error;
     type Symbol = u8;
 
+    /// The maximum denominator used for probability ranges.
+    ///
+    /// The trait also includes a 'denominator' method, which is allowed to vary
+    /// for each symbol, but must never exceed `MAX_DENOMINATOR`.
+    /// For non-adaptive models, this value is the same as `MAX_DENOMINATOR`
+    /// (and this is the default value of the trait method).
+    const MAX_DENOMINATOR: u64 = 4;
+
     /// Given a symbol, return an interval representing the probability of that
     /// symbol occurring.
     ///
@@ -45,16 +53,6 @@ impl Model for MyModel {
             3..4 => Some(3),
             _ => unreachable!(),
         }
-    }
-
-    /// The maximum denominator used for probability ranges.
-    ///
-    /// The trait also includes a 'denominator' method, which is allowed to vary
-    /// for each symbol, but must never exceed `max_denominator`.
-    /// For non-adaptive models, this value is the same as `max_denominator`
-    /// (and this is the default value of the trait method).
-    fn max_denominator(&self) -> u32 {
-        4
     }
 }
 

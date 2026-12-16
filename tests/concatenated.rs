@@ -1,4 +1,4 @@
-use arithmetic_coding::{Model, decoder, encoder};
+use arithmetic_coding::{Fixed, Model, decoder, encoder};
 use bitstream_io::{BigEndian, BitReader, BitWrite, BitWriter};
 use symbolic::Symbol;
 
@@ -19,6 +19,8 @@ mod integer {
         type Error = Error;
         type Symbol = u8;
 
+        const MAX_DENOMINATOR: u64 = 4;
+
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, Error> {
             match symbol {
                 None => Ok(0..1),
@@ -37,10 +39,6 @@ mod integer {
                 3..4 => Some(3),
                 _ => unreachable!(),
             }
-        }
-
-        fn max_denominator(&self) -> u32 {
-            4
         }
     }
 }
@@ -62,6 +60,8 @@ mod symbolic {
         type Error = !;
         type Symbol = Symbol;
 
+        const MAX_DENOMINATOR: u64 = 4;
+
         fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<u32>, !> {
             Ok(match symbol {
                 None => 0..1,
@@ -79,10 +79,6 @@ mod symbolic {
                 3..4 => Some(Symbol::C),
                 _ => unreachable!(),
             }
-        }
-
-        fn max_denominator(&self) -> u32 {
-            4
         }
     }
 }
@@ -108,17 +104,9 @@ where
 {
     let bitwriter = BitWriter::endian(Vec::default(), BigEndian);
 
-    let mut stream = encoder::Stream::new(bitwriter, PRECISION).unwrap();
-    stream
-        .with_model(model1)
-        .unwrap()
-        .encode_sequence(input1)
-        .unwrap();
-    stream
-        .with_model(model2)
-        .unwrap()
-        .encode_sequence(input2)
-        .unwrap();
+    let mut stream = encoder::Stream::<Fixed<_, PRECISION>, _>::new(bitwriter);
+    stream.with_model(model1).encode_sequence(input1).unwrap();
+    stream.with_model(model2).encode_sequence(input2).unwrap();
     let mut bitwriter = stream.finish().unwrap();
     bitwriter.byte_align().unwrap();
     bitwriter.into_writer()
@@ -132,16 +120,14 @@ where
 {
     let bitreader = BitReader::endian(buffer, BigEndian);
 
-    let mut stream = decoder::Stream::new(bitreader, PRECISION).unwrap();
+    let mut stream = decoder::Stream::<Fixed<_, PRECISION>, _>::new(bitreader);
     let output1 = stream
         .with_model(model1)
-        .unwrap()
         .decode_sequence()
         .collect::<std::io::Result<_>>()
         .unwrap();
     let output2 = stream
         .with_model(model2)
-        .unwrap()
         .decode_sequence()
         .collect::<std::io::Result<_>>()
         .unwrap();

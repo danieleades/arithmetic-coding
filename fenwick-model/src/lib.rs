@@ -11,11 +11,11 @@ pub use order1::Order1;
 /// The alphabet is too large or the initial counts are invalid.
 ///
 /// A uniform alphabet must fit in memory and have fewer symbols than
-/// `max_denominator`, leaving room for EOF.
+/// `MAX_DENOMINATOR`, leaving room for EOF.
 ///
 /// Every symbol needs a positive count, and one count is reserved for EOF.
 /// The counts must therefore be nonempty, positive and sum to less than
-/// `max_denominator`.
+/// `MAX_DENOMINATOR`.
 #[derive(Debug, thiserror::Error)]
 #[error("alphabet too large or invalid counts for the maximum denominator")]
 pub struct InvalidDistribution;

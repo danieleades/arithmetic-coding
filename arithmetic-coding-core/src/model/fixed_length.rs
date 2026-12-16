@@ -32,6 +32,8 @@ use crate::BitStore;
 ///     type Error = !;
 ///     type Symbol = Symbol;
 ///
+///     const MAX_DENOMINATOR: u64 = 3;
+///
 ///     fn probability(&self, symbol: &Self::Symbol) -> Result<Range<u32>, !> {
 ///         Ok(match symbol {
 ///             Symbol::A => 0..1,
@@ -47,10 +49,6 @@ use crate::BitStore;
 ///             2..3 => Symbol::C,
 ///             _ => unreachable!(),
 ///         }
-///     }
-///
-///     fn max_denominator(&self) -> u32 {
-///         3
 ///     }
 ///
 ///     fn length(&self) -> usize {
@@ -79,11 +77,11 @@ pub trait Model {
 
     /// See [`crate::Model::denominator`].
     fn denominator(&self) -> Self::B {
-        self.max_denominator()
+        Self::B::from_count(Self::MAX_DENOMINATOR)
     }
 
-    /// See [`crate::Model::max_denominator`].
-    fn max_denominator(&self) -> Self::B;
+    /// See [`crate::Model::MAX_DENOMINATOR`].
+    const MAX_DENOMINATOR: u64;
 
     /// Return the symbol whose range contains `value`.
     ///
@@ -134,6 +132,8 @@ where
     type Error = Error<M::Error>;
     type Symbol = M::Symbol;
 
+    const MAX_DENOMINATOR: u64 = M::MAX_DENOMINATOR;
+
     fn probability(&self, symbol: Option<&Self::Symbol>) -> Result<Range<Self::B>, Self::Error> {
         if self.remaining > 0 {
             let symbol = symbol.ok_or_else(|| Error::TooFewSymbols {
@@ -149,10 +149,6 @@ where
             // got an EOF when we expected it, return a 100% probability
             Ok(Self::B::ZERO..self.denominator())
         }
-    }
-
-    fn max_denominator(&self) -> Self::B {
-        self.model.max_denominator()
     }
 
     fn symbol(&self, value: Self::B) -> Option<Self::Symbol> {

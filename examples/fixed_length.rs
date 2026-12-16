@@ -21,6 +21,14 @@ impl fixed_length::Model for MyModel {
     type Error = !;
     type Symbol = Symbol;
 
+    /// The maximum denominator used for probability ranges.
+    ///
+    /// The trait also includes a 'denominator' method, which is allowed to vary
+    /// for each symbol, but must never exceed `MAX_DENOMINATOR`.
+    /// For non-adaptive models, this value is the same as `MAX_DENOMINATOR`
+    /// (and this is the default value of the trait method).
+    const MAX_DENOMINATOR: u64 = 3;
+
     /// Given a symbol, return a unique interval representing the probability of
     /// that symbol occurring.
     ///
@@ -42,16 +50,6 @@ impl fixed_length::Model for MyModel {
             2..3 => Symbol::C,
             _ => unreachable!(),
         }
-    }
-
-    /// The maximum denominator used for probability ranges.
-    ///
-    /// The trait also includes a 'denominator' method, which is allowed to vary
-    /// for each symbol, but must never exceed `max_denominator`.
-    /// For non-adaptive models, this value is the same as `max_denominator`
-    /// (and this is the default value of the trait method).
-    fn max_denominator(&self) -> u32 {
-        3
     }
 
     /// The total number of symbols to encode.
